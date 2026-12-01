@@ -236,7 +236,9 @@ test_that("mark_numbers() rewrites number tokens only, never digits inside strin
   expect_identical(parsed$c, 9007199254740991)
   # Digits after a point or in an exponent are not an integer of their own.
   expect_identical(parsed$e, zujson::json_parse('{"e":0.12345678901234567}')$e)
-  expect_identical(parsed$g, Inf)
+  # A number past 2^53 - 1 written with an exponent is marked, as it is
+  # written, since a double would round it (#128).
+  expect_identical(parsed$g, "\0361e12345678901234567")
   all <- zujson::json_parse(mark('{"v":1.50,"w":[1E+2,-0.0],"k":"1.50"}', all = TRUE))
   expect_identical(all, list(v = "\0361.50", w = c("\0361E+2", "\036-0.0"), k = "1.50"))
 })
@@ -454,4 +456,96 @@ test_that("a sum past 2^63 - 1 in integer64 is a classed error, not NA (#92)", {
   s <- lake_summary(tbl, int64 = "integer64")
   expect_identical(as.character(s$bytes), "9223372036854775807")
   expect_identical(as.character(s$records), "9223372036854775806")
+})
+
+test_that("a whole number is read the same however it is spelled, in every 64-bit field and both modes (#128)", {
+  skip_if_not_installed("bit64")
+  getters <- function(tbl) {
+    list(
+      txn = function(i) lake_transactions(tbl, int64 = i)$version,
+      history = function(i) lake_history(tbl, int64 = i)$commit_info[[1L]]$operationMetrics$n,
+      min = function(i) lake_files(tbl, int64 = i)$min[[1L]]$id,
+      size = function(i) lake_files(tbl, stats = FALSE, int64 = i)$size_bytes,
+      action = function(i) lake_actions(tbl, 1, int64 = i)$action[[3L]]$size,
+      removed = function(i) lake_removed(tbl, int64 = i)$size_bytes,
+      num_records = function(i) lake_files(tbl, int64 = i)$num_records,
+      null_count = function(i) lake_files(tbl, int64 = i)$null_count[[1L]]$id,
+      cardinality = function(i) lake_files(tbl, stats = FALSE, int64 = i)$deletion_vector[[1L]]$cardinality,
+      bytes = function(i) lake_summary(tbl, int64 = i)$bytes,
+      records = function(i) lake_summary(tbl, int64 = i)$records,
+      count = function(i) lake_count(tbl)
+    )
+  }
+  want <- getters(lake_open(int64_table("3")))
+  for (spelled in c("3e0", "3E0", "3.0", "3.000", "30e-1", "0.3e1", "3e+0", "300E-2")) {
+    got <- getters(lake_open(int64_table("3", number = spelled)))
+    for (what in names(want)) {
+      for (mode in c("double", "integer64")) {
+        label <- paste(what, spelled, mode)
+        if (what %in% c("history", "action")) {
+          # Inside commitInfo or an action a number is what JSON gives: an
+          # integer for "3", a double for "3e0"; the value is the same.
+          expect_identical(as.numeric(got[[what]](mode)), as.numeric(want[[what]](mode)), label = label)
+        } else {
+          expect_identical(got[[what]](mode), want[[what]](mode), label = label)
+        }
+      }
+    }
+  }
+})
+
+test_that("a 64-bit field past 2^53 - 1 not written as an integer is refused in both modes, quoted as written (#128)", {
+  skip_if_not_installed("bit64")
+  for (spelled in c("9007199254740993.0", "9.007199254740993e15", "9007199254740992.0", "1e16", "90071992547409930e-1",
+                    "-9007199254740993.0", "1e400")) {
+    label <- spelled
+    # In a commit, where a double would round it: the file size and the
+    # transaction version are checked when the snapshot is built.
+    size <- if (startsWith(spelled, "-")) "100" else spelled
+    err <- tryCatch(lake_open(raw_table(c(raw_header(), raw_add("a.parquet", size = size)))), error = identity)
+    if (!startsWith(spelled, "-")) {
+      expect_s3_class(err, "zulake_error_corrupt_log")
+      expect_identical(err$value, spelled, label = label)
+    }
+    err <- tryCatch(
+      lake_open(raw_table(c(raw_header(), raw_add("a.parquet"), sprintf('{"txn":{"appId":"a","version":%s}}', spelled)))),
+      error = identity
+    )
+    expect_s3_class(err, "zulake_error_corrupt_log")
+    expect_identical(err$value, spelled, label = label)
+    # In the statistics.
+    stats <- c(
+      numRecords = sprintf('{\\"numRecords\\":%s}', spelled),
+      nullCount = sprintf('{\\"numRecords\\":1,\\"nullCount\\":{\\"id\\":%s}}', spelled),
+      minValues = sprintf('{\\"numRecords\\":1,\\"minValues\\":{\\"id\\":%s}}', spelled)
+    )
+    for (field in names(stats)) {
+      if (startsWith(spelled, "-") && field != "minValues") next
+      tbl <- lake_open(raw_table(c(raw_header(), raw_add("a.parquet", stats = stats[[field]]))))
+      for (mode in c("double", "integer64")) {
+        err <- tryCatch(lake_files(tbl, int64 = mode), error = identity)
+        expect_s3_class(err, "zulake_error_corrupt_log")
+        expect_identical(err$value, spelled, label = paste(field, spelled, mode))
+        expect_match(conditionMessage(err), spelled, fixed = TRUE, label = paste(field, spelled, mode))
+      }
+    }
+  }
+  # Inside commitInfo a number is not a 64-bit field: a fraction or an
+  # exponent reads as the double JSON gives, in both modes.
+  path <- hand_table(c(protocol_line(), metadata_line(), add_line("a.parquet"),
+                       '{"commitInfo":{"a":9007199254740993.0,"b":1.5e300,"c":0.1}}'))
+  # An array of an integer past 2^53 - 1 and an exponent: each element as
+  # it would be alone.
+  arr <- hand_table(c(protocol_line(), metadata_line(), add_line("a.parquet"),
+                      '{"commitInfo":{"d":[9007199254740993,1e400]}}'))
+  d <- lake_history(lake_open(arr), int64 = "integer64")$commit_info[[1L]]$d
+  expect_identical(as.character(d[[1L]]), "9007199254740993")
+  expect_identical(d[[2L]], Inf)
+  expect_error(lake_history(lake_open(arr)), class = "zulake_error_int64")
+  for (mode in c("double", "integer64")) {
+    ci <- lake_history(lake_open(path), int64 = mode)$commit_info[[1L]]
+    expect_identical(ci$a, 9007199254740992, label = mode)
+    expect_identical(ci$b, 1.5e300, label = mode)
+    expect_identical(ci$c, 0.1, label = mode)
+  }
 })

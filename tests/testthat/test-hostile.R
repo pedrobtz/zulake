@@ -1095,3 +1095,94 @@ test_that("names that differ only in case are folded in ASCII alone, whatever th
   path <- hand_table(c(protocol_line(), metadata_line(c(id = "long")), add_line("a")))
   expect_error(lake_read(lake_open(path), columns = "ID"), class = "zulake_error_argument")
 })
+
+# ---- the bug hunt's smaller items (#128, #129) -----------------------------
+
+test_that("reader features with reader version 1 or 2, or version 3 without them, are a corrupt log (#129)", {
+  # The oracle: deltalake 1.7.0 refuses each as an invalid protocol action.
+  cases <- c(
+    "protocol-reader-features-version-1" = "must not be present",
+    "protocol-reader-features-version-2" = "must not be present",
+    "protocol-version-3-without-reader-features" = "must be present"
+  )
+  for (name in names(cases)) {
+    expect_match(hostile_refusal(name)$message, cases[[name]], fixed = TRUE, label = name)
+    path <- fixture_table(name, "hostile")
+    for (version in list(NULL, 0, 4)) {
+      expect_no_snapshot(lake_open(path, version = version), "zulake_error_corrupt_log")
+    }
+    err <- tryCatch(lake_open(path), error = identity)
+    expect_identical(err$file, "00000000000000000000.json", label = name)
+    expect_identical(err$action, "protocol", label = name)
+  }
+  # An empty list is present: version 3 with [] reads, version 1 with [] does not.
+  expect_identical(lake_version(lake_open(hand_table(c(protocol_line(3L, 7L, character(), character()), metadata_line())))), 0)
+  for (v in 1:2) {
+    expect_no_snapshot(lake_open(hand_table(c(protocol_line(v, 7L, character(), character()), metadata_line()))),
+                       "zulake_error_corrupt_log")
+  }
+  # Writer features alone, at reader version 1, are a legal shape.
+  expect_identical(lake_version(lake_open(hand_table(c(protocol_line(1L, 7L, NULL, "appendOnly"), metadata_line())))), 0)
+})
+
+test_that("no fixture table's protocol is refused by the protocol shape rule (#129)", {
+  for (table in fixture_names("tables")) {
+    for (version in oracle_versions(table)) {
+      res <- tryCatch(lake_open(fixture_table(table), version = version), zulake_error = identity)
+      expect_false(inherits(res, "zulake_error_corrupt_log"), label = paste(table, version))
+    }
+  }
+})
+
+test_that("a file size past 2^53 - 1 written with a fraction or an exponent is a corrupt log, never rounded (#128)", {
+  # The oracle: deltalake 1.7.0 refuses both logs (it reads the size as
+  # 2^53 and fails to read the file); zulake refuses them at open.
+  for (form in c("fraction", "exponent")) {
+    name <- paste0("size-past-exact-with-", form)
+    expect_false(is.null(hostile_refusal(name)))
+    path <- fixture_table(name, "hostile")
+    expect_no_snapshot(lake_open(path), "zulake_error_corrupt_log")
+    err <- tryCatch(lake_open(path), error = identity)
+    expect_identical(err$file, "00000000000000000004.json", label = name)
+    expect_identical(err$action, "add", label = name)
+    # The versions before commit 4 are zl-basic's.
+    expect_oracle(replay_files_frame(lake_open(path, version = 3), "path"), "zl-basic", 3, "add_actions")
+  }
+})
+
+test_that("a checkpoint whose actions break the protocol is passed over for the commits, and unreadable when needed (#129)", {
+  # zl-checkpoint-no-last's checkpoint at 2 with an add whose path is null,
+  # with two protocol rows, and with no row. Commits 0 to 3 are all in the
+  # log, so each opens as the source table does, from the commits; deltalake
+  # 1.7.0 refuses the first and the last, and opens the second
+  # (hostile-answers.json): a known difference, design section 4.2.
+  table <- "zl-checkpoint-no-last"
+  cases <- c(
+    "checkpoint-add-null-path" = "without a `path`",
+    "checkpoint-two-protocols" = "two `protocol` actions",
+    "checkpoint-no-rows" = "no `protocol` action"
+  )
+  expect_false(is.null(hostile_refusal("checkpoint-add-null-path")))
+  expect_null(hostile_refusal("checkpoint-two-protocols"))
+  expect_false(is.null(hostile_refusal("checkpoint-no-rows")))
+  for (name in names(cases)) {
+    path <- fixture_table(name, "hostile")
+    for (version in oracle_versions(table)) {
+      tbl <- lake_open(path, version = version)
+      answer <- oracle_field(table, version, "add_actions")
+      expect_oracle(replay_files_frame(tbl, names(answer$columns)), table, version, "add_actions")
+      expect_oracle(lake_read(tbl), table, version, "read")
+      expect_same_state(tbl, lake_open(fixture_table(table), version = version), paste(name, version))
+    }
+    copy <- local_fixture_copy(name, "hostile")
+    unlink(file.path(copy, "_delta_log", "00000000000000000000.json"))
+    for (version in list(NULL, 2, 3)) {
+      expect_no_snapshot(lake_open(copy, version = version), "zulake_error_checkpoint_unreadable")
+    }
+    err <- tryCatch(lake_open(copy), error = identity)
+    expect_identical(err$checkpoint, 2, label = name)
+    cause <- cause_of_class(err, "zulake_error_corrupt_log")
+    expect_false(is.null(cause), label = name)
+    expect_match(conditionMessage(err), cases[[name]], fixed = TRUE, label = name)
+  }
+})

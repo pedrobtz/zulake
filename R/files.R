@@ -538,6 +538,18 @@ percent_decode <- function(x, class = "corrupt_log") {
       if (!grepl("%", s, fixed = TRUE)) {
         return(s)
       }
+      # In a URI a "%" starts an escape; "a%zzb" and "a%" are no URI's path,
+      # and are refused without repeating it (#126). (A path in the log keeps
+      # such a "%" as it is.)
+      if (class == "uri" && grepl("%(?![0-9A-Fa-f]{2})", s, perl = TRUE)) {
+        zulake_abort(
+          "uri",
+          paste(
+            "An Azure URI's path has a \"%\" that is not followed by two",
+            "hexadecimal digits; write a \"%\" itself as \"%25\"."
+          )
+        )
+      }
       m <- gregexpr("%[0-9A-Fa-f]{2}", s)
       pieces <- regmatches(s, m, invert = TRUE)[[1L]]
       codes <- regmatches(s, m)[[1L]]

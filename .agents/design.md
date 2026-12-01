@@ -168,7 +168,15 @@ Settled in Stage 6 (2026-11-26):
   the reason and whose `port` field holds its digits (2026-11-27, #92).
   `deltalake` 1.7.0 accepts `:443` on the `abfss` form. Nothing is read
   wrongly: dropping the port opens the table (limit, 2026-11-27, #92;
-  accepting the default port is after 0.1.0).
+  accepting the default port is after 0.1.0). Nothing is trimmed: a URI,
+  Azure's or a local path, that begins or ends with white space is a
+  `zulake_error_uri`; names are matched to their end with `\z`, so an
+  account or container name ending in a newline is refused, where PCRE's
+  `$` matched before it; and a `%` in an Azure URI's path that is not
+  followed by two hexadecimal digits (`a%zzb`, `a%`) is a
+  `zulake_error_uri`. These refusals do not repeat the URI (2026-12-01,
+  #126: a leading space made an Azure URI a local path, `lake\n` was sent
+  as the container `lake%0A`, and `a%zzb` passed as literal text).
 - **Requests.** `x-ms-version: 2023-11-03`, the version `object_store`
   (`deltalake`'s storage layer) sends. `List Blobs` with `prefix`,
   `delimiter=/` and `include=metadata`, following `NextMarker` until it is
@@ -176,7 +184,13 @@ Settled in Stage 6 (2026-11-26):
   metadata says `hdi_isfolder=true` (a directory of a hierarchical
   namespace) is not a file, and neither is a `BlobPrefix`. A marker that
   repeats, any marker seen before in the listing and not only the last
-  one, is an error, not a loop (2026-11-27, #45). `after` is applied to the listing, as
+  one, is an error, not a loop (2026-11-27, #45); so are more than 100
+  pages in a row with no blob, each with a new marker, a
+  `zulake_error_storage` with `path` (2026-12-01, #125: Azure may end a
+  page early with no blob, but a server that never stops was followed for
+  3,000 requests before the test's fake stopped it; 100 empty pages in a
+  row is far past an early end, and bounds the requests whatever the
+  markers). `after` is applied to the listing, as
   Q6 says Blob listing cannot start after a name. `ContainerNotFound`
   on the first page lists nothing, as a missing local directory does, so
   `lake_is_table()` is `FALSE` and `lake_open()` a
@@ -187,7 +201,12 @@ Settled in Stage 6 (2026-11-26):
   `lake_log()` and `lake_history()`, and the latest commit listed twice
   failed `lake_open()` with a base R error). `Get Blob` is
   sent with `decode = FALSE` (the stored bytes, whatever their
-  `Content-Encoding`), no body limit and a 600-second timeout. A range
+  `Content-Encoding`), no body limit and a 600-second timeout. No request
+  follows a redirect (zuhttp's `redirects = 0`): a `3xx` is an answer,
+  a `zulake_error_storage` with its `status`, so every request goes to the
+  account's Blob endpoint (2026-12-01, #127: zuhttp followed a 307 to
+  another origin, dropping `Authorization`, so the token stayed, but the
+  target supplied the log or the data). A range
   needs `206` with exactly `to - from + 1` bytes; a short body or `416` is
   a `zulake_error_storage`, as reading past a local file's end is. A size
   Azure sends (List Blobs' `Content-Length`, a HEAD's `Content-Length`, a
@@ -221,8 +240,11 @@ Settled in Stage 6 (2026-11-26):
   (`reason`), not its condition, which holds the request. `credentials()`
   must return one string; a leading `Bearer ` in any case is dropped, and
   what is left must be non-empty, without spaces or control characters
-  (checked after the drop, so `"Bearer "` is no token: 2026-11-27, #47);
-  otherwise, or if it fails, `zulake_error_auth`. That error includes the
+  (checked after the drop, so `"Bearer "` is no token: 2026-11-27, #47),
+  and made of visible ASCII alone (`!` to `~`), with `"Bearer"` alone, in
+  any case, no token either (2026-12-01, #126: a no-break space or `café`
+  was sent as it was, and `"Bearer"` as `Bearer Bearer`); otherwise, or if
+  it fails, `zulake_error_auth`, whose message never holds the token. That error includes the
   message of the condition `credentials()` raised, so the user sees why
   their function failed (maintainer, 2026-11-27, #92); the function is
   the user's own code, and zulake adds no token to the message.
@@ -379,6 +401,18 @@ a choice:
   log, `hostile-answers.json`), the silent disagreement of #102. A key
   repeated on the line is reported as that (#102) first. Hostile log
   `two-actions-one-line`.
+- *Protocol shapes* (2026-12-01, #129). A `protocol` action lists
+  `readerFeatures` exactly when its reader version is 3: features listed
+  with reader version 1 or 2, or reader version 3 without
+  `readerFeatures` (absent or null), are a `zulake_error_corrupt_log`
+  naming the `file` and the `action`; an empty list is a list. Why:
+  PROTOCOL.md's table features tie the list to reader version 3, and
+  `deltalake` 1.7.0 refuses both as invalid protocol actions, where zulake
+  read them (hostile logs `protocol-reader-features-version-1`,
+  `protocol-reader-features-version-2`,
+  `protocol-version-3-without-reader-features`). Writer features are not
+  checked against the writer version: zulake does not write. Every
+  fixture table still opens.
 - *The schema* is checked once when the snapshot is built, on the
   `metaData` in force, at every level of nesting (2026-11-27, #120). A
   type the protocol does not define, a field without a `type`, a field
@@ -468,11 +502,20 @@ a choice:
   time otherwise. Why: the protocol's split at the enablement version
   gives the same answer under this rule, since in-commit timestamps only
   grow from there. File times are first made increasing, as Delta's
-  history manager and `deltalake` 1.7.0 make them: a commit whose file
-  time is not after the previous commit's counts as 1 ms after it, in
+  history manager makes them: a commit whose file time is not after the
+  previous commit's counts as 1 ms after it, in
   `lake_open(timestamp =)`, `lake_versions()`, `lake_history()` and a
   snapshot's `timestamp` alike (2026-11-27, #52: a copy that drops file
   times opened another version than `deltalake`; fixture `zl-file-times`).
+  `deltalake` 1.7.0 does not make them increasing, so where file times
+  are equal or go back the two can differ, and there the rule, not
+  `deltalake`, is the oracle (2026-12-01, #129, correcting #52's claim
+  that `deltalake` does the same): on four commits all at 5 s, at 5 s
+  zulake opens version 0 (the others count as 5.001 to 5.003 s) and
+  `deltalake` version 3; on file times 0, 3, 1 and 2 s, at 2 s zulake opens
+  version 0 and `deltalake` version 3. `zl-file-times`' oracle points are
+  ones where the two agree; the points between equal or decreasing times
+  are hand-built in `test-replay.R`, since the oracle cannot express them.
   A log with no commit file (checkpoints alone) keeps no commit time:
   timestamp travel on it is a `zulake_error_version` (2026-11-27, #51).
 - *File times* (settled 2026-11-26, Stage 5). File modification times
@@ -499,8 +542,22 @@ a choice:
     version whose replay needs commit 0, when commit 0 is gone and the
     checkpoint at or before the version is not whole or cannot be read; it
     carries the `checkpoint` version and the read failure as `parent`. A
-    checkpoint that reads but whose actions break the protocol is a corrupt
-    log, like a commit. An authentication failure is never passed over.
+    checkpoint that reads but whose actions break the protocol (the checks
+    of a commit's actions: an `add` without a `path` or a valid `size`, two
+    `protocol` or two `metaData` actions; and no `protocol` or no
+    `metaData` at all, which every checkpoint holds) is passed over in the
+    same way, for an earlier checkpoint or the commits when they are all in
+    the log, and is a `zulake_error_checkpoint_unreadable` whose `parent`
+    chain holds the `zulake_error_corrupt_log` when replay needs it
+    (2026-12-01, #129, replacing the rule that such a checkpoint is a
+    corrupt log like a commit: a log compaction file is passed over under
+    the same rule since #117, a checkpoint cut short already was, and the
+    commits hold the same state). `deltalake` 1.7.0 refuses the table on a
+    checkpoint with an `add` without a `path` or with no rows, even with
+    every commit in the log, and opens one with two `protocol` rows: a
+    known difference (hostile logs `checkpoint-add-null-path`,
+    `checkpoint-no-rows`, `checkpoint-two-protocols`, against
+    `hostile-answers.json`). An authentication failure is never passed over.
     Only read failures are passed over: a `zulake_error`, an error of
     `qio`'s, or a refusal of the checkpoint reader's own (internal class
     `zulake_checkpoint_refusal`); any other error propagates unchanged
@@ -605,7 +662,11 @@ decoded name); a copy is written under a temporary name and renamed
 when whole, and one whose size on disk is not the log's, or that another
 session wrote (a snapshot restored with `readRDS()`), is downloaded
 again (2026-11-27, #72: the session-wide key was the root as typed, with
-no credentials, so a path-scoped caller was served another's files).
+no credentials, so a path-scoped caller was served another's files). A
+copy is reused only when its own directory is the cache directory,
+compared after normalising both paths, not when its path merely starts
+with the cache directory's (2026-12-01, #126: `zulake-cache-evil/` passed
+the prefix test).
 Deletion vectors are not cached. A relative path in the log (an `add`
 path, a deletion vector's prefix) with an empty, `.` or `..` segment,
 after percent-decoding, is a `zulake_error_corrupt_log` on every backend,
@@ -829,7 +890,20 @@ Settled in Stage 3 (2026-11-26), the shapes the roxygen documents in full:
   log writes it, only a value a double cannot hold becomes an
   `integer64`. `byte` and `short` values are integers, `integer` values
   doubles, because an R integer cannot hold -2^31. Why: D10, and `bit64`
-  is only suggested.
+  is only suggested. A whole number reads the same however the log spells
+  it, in every 64-bit field (sizes, counts, statistics, versions, times):
+  `3`, `3e0`, `3.0` and `300E-2` are 3, decided on the digits, never
+  through a double. Past 2^53 - 1, a number written with a fraction or an
+  exponent (`9007199254740993.0`, `9.007199254740993e15`) is a
+  `zulake_error_corrupt_log` in both modes, never rounded, its `value` and
+  message quoting it as written; one that is not whole is a corrupt log
+  too. A commit's numbers written so that a double would misstate them
+  (that large, or whole as a double where the text is not) are marked
+  before parsing as integers past 2^53 - 1 are; inside `commitInfo` or an
+  action as the log writes it they read as the double JSON gives
+  (2026-12-01, #128: such a `size` read as 2^53 under `integer64`, and as
+  a double the error quoted the rounded value; a `numRecords` of `3e0` was
+  refused where a `size` of `4.86e2` was read).
 - *Statistics* are keyed by logical column name (deltalake's
   `get_add_actions()` uses physical names under column mapping) and typed
   by the column's Delta type; a `decimal` statistic is the JSON number's
@@ -846,6 +920,15 @@ Settled in Stage 3 (2026-11-26), the shapes the roxygen documents in full:
   `zulake_error_filter` in `lake_files()` and `lake_partitions()`, which
   have no rows; `lake_read()` and `lake_walk()` apply the row-wise
   functions to rows only and refuse every other call (settled 2026-11-26).
+  Every `zulake_error_filter` ends with the hint of the function it came
+  from: what a filter may hold there (2026-12-01, #129: a value refused in
+  `lake_read()` came with `lake_files()`'s hint). `%in%` is one match of
+  the column's keys against all the values on rows and partition values,
+  and on statistics each file against every value, a block at a time; its
+  result is the one-value-at-a-time result (2026-12-01, #129: each value
+  cost 0.13 ms, 2.7 s for 20,000 values on 5 files; 0.24 s now). Each
+  argument a function checks is named in its own error: `lake_changes()`
+  names `from` or `to`, not `version` (2026-12-01, #129).
 - *The listing a snapshot keeps* (limit, 2026-11-27, #92). A snapshot
   keeps the `_delta_log/` listing taken when it was built, and it may
   reach past the snapshot's version. `lake_log()` shows that whole

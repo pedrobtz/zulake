@@ -292,8 +292,8 @@ url_decode <- function(x) {
 # container `container` of every account, and records every request in
 # `log` (an environment; `log$requests` is a list of method, url, host,
 # path (the decoded blob path after the container), query (named list,
-# decoded), headers (named, lower-case names) and timeout (the seconds
-# zuhttp was given)).
+# decoded), headers (named, lower-case names), timeout (the seconds
+# zuhttp was given) and redirects (the redirects it may follow)).
 #
 #   page_size     blobs per List Blobs page; NextMarker is opaque ("page-<n>")
 #   auth          function(authorization header or NULL), or function(header,
@@ -337,7 +337,8 @@ azure_fake <- function(root, log, container = "lake", page_size = 1000L, auth = 
       method = req$method, url = url, host = host,
       container = url_decode(segments[1L]),
       path = paste(url_decode(segments[-1L]), collapse = "/"),
-      query = query, headers = as.list(headers), timeout = req$policy$timeout
+      query = query, headers = as.list(headers), timeout = req$policy$timeout,
+      redirects = req$policy$redirects
     )
     log$requests[[length(log$requests) + 1L]] <- rec
     decoded <- url_decode(segments)
@@ -586,4 +587,58 @@ live_uri_forms <- function(uri) {
     sprintf("https://%s.blob.core.windows.net/%s%s", p$account, p$container, path)
   )
   setdiff(forms, sub("/+$", "", uri))
+}
+
+# ---- a loopback HTTP server --------------------------------------------------
+
+# A plain HTTP server on 127.0.0.1:`port`, in another R process, for as long
+# as `env` lives: it records the first line of every request it receives in
+# the file it returns, and answers each with `307` to the same path on
+# `redirect_to` (a port), or with an empty `200` when that is NULL. Base R
+# only (serverSocket()), so that a test of zuhttp's native transport needs
+# no other package. NULL when the server cannot be started.
+local_loopback_server <- function(port, redirect_to = NULL, env = parent.frame()) {
+  dir <- withr::local_tempdir(.local_envir = env)
+  log <- file.path(dir, "requests.log")
+  stop_file <- file.path(dir, "stop")
+  ready <- file.path(dir, "ready")
+  script <- file.path(dir, "server.R")
+  writeLines(c(
+    "args <- commandArgs(TRUE)",
+    "port <- as.integer(args[1]); other <- as.integer(args[2]); log <- args[3]; stop_file <- args[4]",
+    "srv <- serverSocket(port)",
+    "file.create(args[5])",
+    "deadline <- Sys.time() + 120",
+    "while (!file.exists(stop_file) && Sys.time() < deadline) {",
+    "  con <- tryCatch(socketAccept(srv, blocking = TRUE, open = 'r+b', timeout = 1), error = function(e) NULL)",
+    "  if (is.null(con)) next",
+    "  first <- NULL",
+    "  repeat {",
+    "    l <- readLines(con, n = 1L, warn = FALSE)",
+    "    if (!length(l)) break",
+    "    l <- sub('\\r$', '', l)",
+    "    if (is.null(first)) first <- l",
+    "    if (!nzchar(l)) break",
+    "  }",
+    "  if (is.null(first)) { close(con); next }",
+    "  cat(first, '\\n', sep = '', file = log, append = TRUE)",
+    "  target <- sub('^[A-Z]+ ([^ ]+) .*$', '\\\\1', first)",
+    "  resp <- if (is.na(other)) {",
+    "    'HTTP/1.1 200 OK\\r\\nContent-Length: 0\\r\\nConnection: close\\r\\n\\r\\n'",
+    "  } else {",
+    "    sprintf('HTTP/1.1 307 Temporary Redirect\\r\\nLocation: http://127.0.0.1:%d%s\\r\\nContent-Length: 0\\r\\nConnection: close\\r\\n\\r\\n', other, target)",
+    "  }",
+    "  writeBin(charToRaw(resp), con)",
+    "  close(con)",
+    "}"
+  ), script)
+  rscript <- file.path(R.home("bin"), if (.Platform$OS.type == "windows") "Rscript.exe" else "Rscript")
+  system2(rscript, c("--vanilla", shQuote(script), port, if (is.null(redirect_to)) "NA" else redirect_to,
+                     shQuote(log), shQuote(stop_file), shQuote(ready)), wait = FALSE, stdout = FALSE, stderr = FALSE)
+  withr::defer(file.create(stop_file), envir = env)
+  deadline <- Sys.time() + 20
+  while (!file.exists(ready) && Sys.time() < deadline) Sys.sleep(0.05)
+  if (!file.exists(ready)) return(NULL)
+  file.create(log)
+  log
 }

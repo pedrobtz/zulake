@@ -193,20 +193,29 @@ test_that("a sidecar path outside _delta_log/_sidecars/ makes the checkpoint unr
   expect_s3_class(err$parent$parent, "zulake_error_corrupt_log")
 })
 
-test_that("a checkpoint whose actions break the protocol is a corrupt log", {
+test_that("a checkpoint whose actions break the protocol is passed over, and unreadable when needed (#129)", {
   path <- hand_table()
   write_commit(path, 1, add_line("part-1.parquet"))
   write_json_checkpoint(path, 1, c(protocol_line(3L, 7L, "v2Checkpoint", "v2Checkpoint"), metadata_line(), "{\"add\":{\"size\":1}}"))
-  expect_no_snapshot(lake_open(path), "zulake_error_corrupt_log")
+  # The commits hold the same state.
+  expect_identical(sort(lake_files(lake_open(path))$path), c("part-0.parquet", "part-1.parquet"))
+  unlink(file.path(path, "_delta_log", "00000000000000000000.json"))
+  err <- tryCatch(lake_open(path), error = identity)
+  expect_s3_class(err, "zulake_error_checkpoint_unreadable")
+  expect_false(is.null(cause_of_class(err, "zulake_error_corrupt_log")))
 })
 
-test_that("a Parquet checkpoint with no action column has no protocol, and is a corrupt log", {
+test_that("a Parquet checkpoint with no action column has no protocol, and is passed over (#129)", {
   path <- hand_table()
   write_commit(path, 1, add_line("part-1.parquet"))
   name <- "_delta_log/00000000000000000001.checkpoint.parquet"
   qio::write_parquet(data.frame(foo = 1), file.path(path, name))
   expect_identical(zulake:::log_parquet_actions(storage_local(path), name, NA), list())
-  expect_no_snapshot(lake_open(path), "zulake_error_corrupt_log")
+  expect_identical(sort(lake_files(lake_open(path))$path), c("part-0.parquet", "part-1.parquet"))
+  unlink(file.path(path, "_delta_log", "00000000000000000000.json"))
+  err <- tryCatch(lake_open(path), error = identity)
+  expect_s3_class(err, "zulake_error_checkpoint_unreadable")
+  expect_match(conditionMessage(err), "no `protocol` action", fixed = TRUE)
 })
 
 test_that("only read failures pass a checkpoint over, never another error (#89)", {

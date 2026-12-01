@@ -392,3 +392,37 @@
   by platform: a statistic one step above a file's value pruned the file,
   and on arm64 macOS the largest float, as `deltalake` writes it, read one
   step above itself.
+* Fixed: an Azure listing whose pages never repeat a marker but never
+  bring a blob was followed without end. More than 100 empty pages in a
+  row are a `zulake_error_storage` (#125).
+* Changed: URIs and tokens are checked more closely. A container or
+  account name ending in a newline, a URI that begins or ends with white
+  space (it was taken for a local path), and a `%` in an Azure URI's path
+  not followed by two hexadecimal digits are a `zulake_error_uri` that does
+  not repeat the URI. A token must be visible ASCII, and `"Bearer"` alone
+  is no token: otherwise `zulake_error_auth`. A download is reused only
+  from the session's cache directory itself, not from one whose name
+  starts like it (#126).
+* Changed: a redirect from Azure is not followed: a `3xx` is a
+  `zulake_error_storage` with its `status`, so every request goes to the
+  account's Blob endpoint (#127).
+* Fixed: a 64-bit number in the log written with a fraction or an
+  exponent (`9007199254740993.0`, `9.007199254740993e15`) was rounded past
+  2^53 - 1, and a `numRecords` of `3e0` was refused where a `size` of
+  `3e0` was read. A whole number now reads the same in every field however
+  it is spelled; past 2^53 - 1, one not written as an integer is a
+  `zulake_error_corrupt_log` in both `int64` modes, and errors quote it as
+  written (#128).
+* Changed: a checkpoint whose actions break the protocol (an `add`
+  without a path, two `protocol` actions, no `protocol` or `metaData`) is
+  passed over for an earlier checkpoint or the commits, as one that cannot
+  be read is, and is a `zulake_error_checkpoint_unreadable` when replay
+  needs it (#129).
+* Changed: a `protocol` action that lists `readerFeatures` with reader
+  version 1 or 2, or has reader version 3 without them, is a
+  `zulake_error_corrupt_log`, as `deltalake` refuses it (#129).
+* Fixed: `lake_changes()` named `version` when `from` or `to` was not a
+  version, and a value `lake_read()` refused in a filter came with the
+  hint meant for `lake_files()` (#129).
+* Changed: a filter `x %in% values` with many values is about ten times
+  faster: one match over all values, where each value took 0.13 ms (#129).

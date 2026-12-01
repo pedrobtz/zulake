@@ -418,7 +418,7 @@ test_that("the exact comparator agrees with a second implementation on random de
 test_that("filter values become exact text by the documented rules", {
   expr <- quote(x > v)
   keys_text <- function(v) {
-    k <- literal_keys(v, "exact", "long", expr)$keys
+    k <- literal_keys(v, "exact", "long", expr, strict = FALSE)$keys
     vapply(seq_along(k$sign), function(i) paste(k$sign[i], k$exp[i], k$digits[i]), "")
   }
   same_as <- function(v, text) expect_identical(keys_text(v), keys_text(text), label = deparse(v))
@@ -429,17 +429,17 @@ test_that("filter values become exact text by the documented rules", {
   same_as(-0, "0")
   same_as(5L, "5")
   same_as(TRUE, "1")
-  expect_identical(literal_keys(c(Inf, -Inf), "exact", "long", expr)$keys, exact_parse(c("Inf", "-Inf")))
+  expect_identical(literal_keys(c(Inf, -Inf), "exact", "long", expr, strict = FALSE)$keys, exact_parse(c("Inf", "-Inf")))
   same_as(factor("7.5"), "7.5")
-  expect_identical(literal_keys(c(NA, NaN, 1), "exact", "long", expr)$nan, c(FALSE, TRUE, FALSE))
-  expect_true(all(is.na(literal_keys(c(NA, NaN), "exact", "long", expr)$keys$sign)))
+  expect_identical(literal_keys(c(NA, NaN, 1), "exact", "long", expr, strict = FALSE)$nan, c(FALSE, TRUE, FALSE))
+  expect_true(all(is.na(literal_keys(c(NA, NaN), "exact", "long", expr, strict = FALSE)$keys$sign)))
   for (bad in list(1 / 3, 0.1 + 0.2, "1.2.3", " 1", "1e", "0x10", "Inf", as.raw(1), 1i)) {
-    expect_error(literal_keys(bad, "exact", "long", expr), class = "zulake_error_filter", label = deparse(bad))
+    expect_error(literal_keys(bad, "exact", "long", expr, strict = FALSE), class = "zulake_error_filter", label = deparse(bad))
   }
-  expect_match(conditionMessage(tryCatch(literal_keys(1 / 3, "exact", "long", expr), error = identity)),
+  expect_match(conditionMessage(tryCatch(literal_keys(1 / 3, "exact", "long", expr, strict = FALSE), error = identity)),
                "write it as text", fixed = TRUE)
   # Number columns.
-  num <- function(v, type = "double") literal_keys(v, "number", type, expr)$keys
+  num <- function(v, type = "double") literal_keys(v, "number", type, expr, strict = FALSE)$keys
   # Text against a float or double column is refused, as against a boolean
   # one: R would compare the two as strings (#73).
   for (type in c("double", "float", "boolean")) {
@@ -457,7 +457,7 @@ test_that("filter values become exact text by the documented rules", {
   for (bad in list(list("TRUE", "boolean"), list("tomorrow", "date"), list(Sys.time(), "date"),
                    list(Sys.Date(), "timestamp"), list("1,5", "double"), list(as.raw(1), "double"),
                    list(as.raw(1), "date"), list(1i, "timestamp"))) {
-    expect_error(literal_keys(bad[[1L]], "number", bad[[2L]], expr), class = "zulake_error_filter")
+    expect_error(literal_keys(bad[[1L]], "number", bad[[2L]], expr, strict = FALSE), class = "zulake_error_filter")
   }
   skip_if_not_installed("bit64")
   same_as(bit64::as.integer64("9223372036854775807"), "9223372036854775807")
@@ -907,5 +907,55 @@ test_that("a statistic whose JSON type is not the column's is unknown, and the f
   for (expr in list(quote(id > 2), quote(id == 3), quote(!(id %in% 1)), quote(id >= 2 & label == "c"))) {
     expect_identical(eval(bquote(lake_read(tbl, filter = .(expr)))), r_subset(rows, expr), ignore_attr = TRUE,
                      label = deparse(expr))
+  }
+})
+
+test_that("a literal refused in lake_read() carries lake_read()'s hint, and in lake_files() lake_files()'s (#129)", {
+  tbl <- lake_open(fixture_table("zl-types"))
+  read_hint <- "the row-wise functions listed in ?lake_read"
+  files_hint <- "A filter here is comparisons"
+  calls <- list(
+    quote(i64 == "abc"), quote(i64 %in% c("1", "x")), quote(f64 == "abc"), quote(d == "2024-02-30"),
+    quote(ts == "2024-01-01 00:00:00.1234567"), quote(i64 == list(1)), quote(d == Sys.time()),
+    quote(i64 == c(1, 2)), quote(i64 == undefined_value_129)
+  )
+  for (expr in calls) {
+    label <- deparse(expr)
+    err <- tryCatch(eval(bquote(lake_read(tbl, filter = .(expr)))), error = identity)
+    expect_s3_class(err, "zulake_error_filter")
+    expect_match(conditionMessage(err), read_hint, fixed = TRUE, label = label)
+    expect_false(grepl(files_hint, conditionMessage(err), fixed = TRUE), label = label)
+    err <- tryCatch(eval(bquote(lake_files(tbl, filter = .(expr)))), error = identity)
+    expect_s3_class(err, "zulake_error_filter")
+    expect_match(conditionMessage(err), files_hint, fixed = TRUE, label = label)
+  }
+})
+
+test_that("%in% with thousands of values keeps the rows and files that one value at a time keeps (#129)", {
+  tbl <- lake_open(fixture_table("zl-types"))
+  full <- suppressWarnings(lake_read(tbl))
+  noise <- list(
+    number = seq(1000.5, by = 1, length.out = 3000),
+    string = paste0("noise-", seq_len(3000)),
+    date = as.Date("2000-01-01") + seq_len(3000),
+    time = as.POSIXct("2000-01-01", tz = "UTC") + seq_len(3000) + 0.5
+  )
+  cases <- list(
+    i8 = c(noise$number, -128, 1), i16 = c(32767, noise$number), i32 = c(noise$number, 0, NA),
+    f32 = c(noise$number, 1.5, -Inf), f64 = c(-0, noise$number, NaN), dec = c(noise$number, 0, -0.01),
+    s = c(noise$string, "café", ""), d = c(noise$date, full$d[2L]), ts = c(full$ts[1L], noise$time),
+    flag = c(TRUE, NA)
+  )
+  for (col in names(cases)) {
+    expr <- bquote(.(as.symbol(col)) %in% .(cases[[col]]))
+    got <- suppressWarnings(eval(bquote(lake_read(tbl, filter = .(expr)))))
+    expect_identical(got, r_subset(full, expr), label = col)
+  }
+  # Pruning on statistics, across files: zl-basic's ids.
+  tbl <- lake_open(fixture_table("zl-basic"))
+  for (ids in list(c(seq(1000, 4000), 12), c(seq(-4000, -1000), 2, 3), seq(100, 3100))) {
+    one <- unique(unlist(lapply(ids, function(v) lake_files(tbl, filter = id == v)$path)))
+    expect_identical(sort(lake_files(tbl, filter = id %in% ids)$path), sort(one))
+    expect_identical(lake_read(tbl, filter = id %in% ids), r_subset(lake_read(tbl), bquote(id %in% .(ids))))
   }
 })

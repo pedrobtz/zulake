@@ -118,7 +118,8 @@ parse_azure_uri <- function(uri) {
       "An Azure URI must not hold user information; give a token through `credentials`."
     )
   }
-  if (!grepl("^[a-z0-9]{3,24}$", account)) {
+  # `\z`, not `$`, which in PCRE matches before a final newline (#126).
+  if (!grepl("^[a-z0-9]{3,24}\\z", account, perl = TRUE)) {
     zulake_abort(
       "uri",
       sprintf(
@@ -130,7 +131,7 @@ parse_azure_uri <- function(uri) {
   }
   if (
     !grepl(
-      "^[a-z0-9]([a-z0-9]|-(?!-)){1,61}[a-z0-9]$",
+      "^[a-z0-9]([a-z0-9]|-(?!-)){1,61}[a-z0-9]\\z",
       container,
       perl = TRUE
     ) &&
@@ -325,18 +326,22 @@ credential_token <- function(handle, refresh = FALSE) {
     )
   })
   # A leading "Bearer " (any case) is the header's, not the token's: dropped
-  # before the token is checked, so that "Bearer " alone is no token (#47).
+  # before the token is checked, so that "Bearer " alone is no token (#47),
+  # and "Bearer" alone is not one either (#126). What is left must be
+  # visible ASCII, which a header value can carry as it is (#126).
   if (is_string(token)) {
     token <- sub("^[Bb][Ee][Aa][Rr][Ee][Rr] +", "", token)
   }
   if (
-    !is_string(token) || !nzchar(token) || grepl("[[:cntrl:][:space:]]", token)
+    !is_string(token) ||
+      !grepl("^[\x21-\x7e]+$", token, perl = TRUE, useBytes = TRUE) ||
+      tolower(token) == "bearer"
   ) {
     zulake_abort(
       "auth",
       paste(
         "`credentials()` must return a bearer token: a single non-empty string",
-        "without spaces or control characters."
+        "of visible ASCII characters, without spaces or control characters."
       )
     )
   }
@@ -372,6 +377,12 @@ azure_client <- function() {
 
 # Seconds a request may take, a download included.
 azure_timeout <- 600
+
+# Empty pages a listing follows in a row (#125). Azure may answer a page
+# with no blob and a NextMarker (a listing that ran out of time on the
+# server); a hundred in a row is far past that, and a server that never
+# stops would otherwise be followed without end.
+azure_empty_pages <- 100L
 
 # One request, with the token, retried once with a fresh token after a 401
 # (D4). `path` is the blob name, for messages; `query` a named list;
@@ -419,6 +430,9 @@ azure_request <- function(
         decode = FALSE,
         max_body = Inf,
         timeout = azure_timeout,
+        # Every request goes to the account's Blob endpoint (#127): a 3xx is
+        # an answer, which the caller refuses, not a place to go.
+        redirects = 0L,
         client = azure_client()
       ),
       zu_error = function(e) {
@@ -495,6 +509,7 @@ storage_azure <- function(parts, handle) {
     pages <- list()
     marker <- NULL
     seen <- character()
+    empty <- 0L
     repeat {
       query <- list(
         restype = "container",
@@ -527,6 +542,20 @@ storage_azure <- function(parts, handle) {
       pages[[length(pages) + 1L]] <- page$blobs
       if (is.na(page$next_marker)) {
         break
+      }
+      # Markers that never repeat but never bring a blob would be followed
+      # without end (#125).
+      empty <- if (length(page$blobs$name)) 0L else empty + 1L
+      if (empty > azure_empty_pages) {
+        zulake_abort(
+          "storage",
+          sprintf(
+            "Azure's listing of %s gave more than %s empty pages in a row.",
+            format_string(prefix),
+            format_number(azure_empty_pages)
+          ),
+          path = prefix
+        )
       }
       # Any marker seen before, not only the last one, would loop (#45).
       if (page$next_marker %in% seen) {

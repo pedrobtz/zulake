@@ -210,6 +210,13 @@ parse_partition_values <- function(x, type, int64, column) {
 }
 
 # 32-bit integers as doubles: an R integer cannot hold -2^31.
+# A whole-number statistic as a double: its text read by integer_token()
+# (int64.R), so that every spelling of a whole number gives it exactly; NA
+# for any other text.
+token_double <- function(x) {
+  as.numeric(integer_token(as.character(x)))
+}
+
 whole_double <- function(x) {
   out <- suppressWarnings(as.numeric(x))
   out[!is.na(out) & out != trunc(out)] <- NA
@@ -530,9 +537,11 @@ stats_leaf <- function(v, type, int64, what) {
   }
   out <- switch(
     type,
+    # A whole number in any spelling, as `long` reads one (#128): "3e0" is
+    # 3, and "1.5" no byte.
     byte = ,
-    short = suppressWarnings(as.integer(text)),
-    integer = whole_double(as.character(text)),
+    short = suppressWarnings(as.integer(token_double(text))),
+    integer = token_double(text),
     long = int64_values(list(v), int64, what),
     float = ,
     double = stats_double(as.character(text)),

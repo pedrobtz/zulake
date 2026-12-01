@@ -7,7 +7,9 @@
 # deterministic: the same tables give the same bytes, so
 # .github/workflows/oracle.yaml reruns it and fails on any diff. Each fixture
 # must make zulake raise a classed `zulake_error` and return nothing (design
-# section 8, roadmap Stages 2 and 5). The changes are listed in
+# section 8, roadmap Stages 2 and 5); the checkpoints hostile_parquet.py
+# breaks are the exception, passed over for the commits (design section
+# 4.2). The changes are listed in
 # tests/testthat/fixtures/PROVENANCE.md; change both together.
 
 if (!file.exists("DESCRIPTION") || !dir.exists("tools/fixtures")) {
@@ -356,7 +358,52 @@ lines <- sub(
 )
 write_lines(f, lines)
 
-# checkpoint-map-repeated-key needs a Parquet writer: hostile_parquet.py
-# writes it after this script.
+# Protocol actions whose shape the protocol does not allow (#129): reader
+# features listed with reader version 1 or 2, and reader version 3 with no
+# reader features. Each replaces zl-basic's commit 0 protocol.
+protocol_edit <- function(name, to) {
+  d <- copy_table("zl-basic", name)
+  f <- commit_path(d, 0L)
+  lines <- read_lines(f)
+  from <- "{\"protocol\":{\"minReaderVersion\":1,\"minWriterVersion\":2}}"
+  stopifnot(sum(lines == from) == 1L)
+  lines[lines == from] <- to
+  write_lines(f, lines)
+}
+protocol_edit(
+  "protocol-reader-features-version-1",
+  paste0(
+    "{\"protocol\":{\"minReaderVersion\":1,\"minWriterVersion\":7,",
+    "\"readerFeatures\":[\"deletionVectors\"],\"writerFeatures\":[\"deletionVectors\"]}}"
+  )
+)
+protocol_edit(
+  "protocol-reader-features-version-2",
+  paste0(
+    "{\"protocol\":{\"minReaderVersion\":2,\"minWriterVersion\":7,",
+    "\"readerFeatures\":[\"deletionVectors\"],\"writerFeatures\":[\"deletionVectors\"]}}"
+  )
+)
+protocol_edit(
+  "protocol-version-3-without-reader-features",
+  "{\"protocol\":{\"minReaderVersion\":3,\"minWriterVersion\":7}}"
+)
+
+# A file size past 2^53 - 1 written with a fraction and with an exponent:
+# zl-basic's commit 4 adds a file of 1044 bytes. As a double it would round
+# to 2^53 (#128).
+spellings <- c(fraction = "9007199254740993.0", exponent = "9.007199254740993e15")
+for (form in names(spellings)) {
+  spelled <- spellings[[form]]
+  d <- copy_table("zl-basic", paste0("size-past-exact-with-", form))
+  f <- commit_path(d, 4L)
+  lines <- read_lines(f)
+  stopifnot(sum(grepl("\"size\":1044,", lines, fixed = TRUE)) == 1L)
+  lines <- sub("\"size\":1044,", paste0("\"size\":", spelled, ","), lines, fixed = TRUE)
+  write_lines(f, lines)
+}
+
+# The checkpoint-* logs need a Parquet writer: hostile_parquet.py writes
+# them after this script.
 
 cat("wrote", length(list.dirs(hostile, recursive = FALSE)), "hostile fixtures\n")

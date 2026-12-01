@@ -587,3 +587,18 @@ test_that("print shows unknown for sizes and counts it cannot sum exactly (#90)"
   expect_identical(out[4L], "files:     1 (unknown bytes)")
   expect_identical(out[5L], "records:   unknown (the statistics cannot be read)")
 })
+
+test_that("lake_changes() names the argument it refuses (#129)", {
+  tbl <- lake_open(fixture_table("zl-basic"))
+  for (bad in list(1.5, -1, NA, "1", c(1, 2), 2^53)) {
+    err <- tryCatch(lake_changes(tbl, from = bad), error = identity)
+    expect_s3_class(err, "zulake_error_argument")
+    expect_match(conditionMessage(err), "^`from`", label = deparse(bad))
+    err <- tryCatch(lake_changes(tbl, from = 0, to = bad), error = identity)
+    expect_s3_class(err, "zulake_error_argument")
+    expect_match(conditionMessage(err), "^`to`", label = deparse(bad))
+  }
+  err <- tryCatch(lake_changes(tbl, from = 0, to = NULL), error = identity)
+  expect_match(conditionMessage(err), "^`to`")
+  expect_match(conditionMessage(tryCatch(lake_open(fixture_table("zl-basic"), version = 1.5), error = identity)), "^`version`")
+})

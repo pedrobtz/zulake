@@ -600,6 +600,13 @@ new_downloads <- function() {
 # Where downloaded copies go: under this session's tempdir().
 downloads_dir <- function() file.path(tempdir(), "zulake-cache")
 
+# Whether two directory paths name one directory, whatever their
+# separators and symbolic links.
+same_dir <- function(a, b) {
+  norm <- function(x) normalizePath(x, winslash = "/", mustWork = FALSE)
+  identical(norm(a), norm(b))
+}
+
 # Where live file `i` is, before anything is read: list(local) for an
 # absolute local path, or list(storage, rel, key) for a file of a backend,
 # read in place when the backend has local paths and downloaded otherwise. Refusals come here, so
@@ -689,10 +696,12 @@ fetch_file <- function(tbl, i, where = resolve_file(tbl, i)) {
   downloads <- tbl$downloads
   dir <- downloads_dir()
   hit <- downloads$files[[key]]
+  # The copy's own directory must be the cache's: a prefix test took
+  # `zulake-cache-evil/` for it (#126).
   if (
     !is.null(hit) &&
-      startsWith(hit, dir) &&
       file.exists(hit) &&
+      same_dir(dirname(hit), dir) &&
       (!is_whole(size) || identical(file.size(hit), as.numeric(size)))
   ) {
     return(hit)
