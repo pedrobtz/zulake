@@ -23,7 +23,7 @@ whether it refuses each hostile log, and why.
   `deltalake` 1.7.0's writer through `tools/fixtures/generate.py`, with the
   log edits stated below.
 - **Hostile logs**: made by `tools/fixtures/hostile.R` from the tables
-  above (and `checkpoint-map-repeated-key` by
+  above (and the four `checkpoint-*` logs by
   `tools/fixtures/hostile_parquet.py`, which needs a Parquet writer), each
   under its source table's licence.
 
@@ -77,7 +77,10 @@ DAT (`delta-incubator/dat`) is not used: it has no licence (design §12, Q3).
 | Log | From | Change |
 | --- | --- | --- |
 | `add-then-remove-same-file` | `zl-basic` | commit 2 ends with a `remove` of the file its `add` (line 2) adds, which the protocol forbids in one commit (#103) |
-| `checkpoint-map-repeated-key` | `zl-checkpoint-no-last` | the checkpoint at 2, rewritten by pyarrow 23.0.1 (`hostile_parquet.py`, uncompressed): its first `add` has the `partitionValues` MAP `[x: 1, x: 2]`, a key twice (#108). The one hostile log that opens: the checkpoint is passed over for the commits, and is unreadable once commit 0 is gone |
+| `checkpoint-add-null-path` | `zl-checkpoint-no-last` | the checkpoint at 2, rewritten by pyarrow 23.0.1 (`hostile_parquet.py`, uncompressed, `add.path` made nullable): its first `add` has a null `path` (#129). Opens from the commits; `deltalake` 1.7.0 refuses it |
+| `checkpoint-map-repeated-key` | `zl-checkpoint-no-last` | the checkpoint at 2, rewritten by pyarrow 23.0.1 (`hostile_parquet.py`, uncompressed): its first `add` has the `partitionValues` MAP `[x: 1, x: 2]`, a key twice (#108). It opens, as the three below do: the checkpoint is passed over for the commits, and is unreadable once commit 0 is gone |
+| `checkpoint-no-rows` | `zl-checkpoint-no-last` | the checkpoint at 2, rewritten by pyarrow 23.0.1 (`hostile_parquet.py`, uncompressed) with its schema and no row: no `protocol` and no `metaData` (#129). Opens from the commits; `deltalake` 1.7.0 refuses it |
+| `checkpoint-two-protocols` | `zl-checkpoint-no-last` | the checkpoint at 2, rewritten by pyarrow 23.0.1 (`hostile_parquet.py`, uncompressed) with a second `protocol` row, writer version 3, after the first (#129). Opens from the commits, as `deltalake` 1.7.0 opens it |
 | `column-mapping-duplicate-physical-name` | `column_mapping` | field `int` given `letter`'s `delta.columnMapping.physicalName` in commit 0's schema; commit 2's schema has its own (#120) |
 | `column-mapping-no-physical-name` | `column_mapping` | the `delta.columnMapping.physicalName` of field `letter` removed from commit 0's schema; commit 2's schema has it (#77) |
 | `corrupt-commit` | `zl-basic` | line 2 of commit 2 is not JSON |
@@ -98,6 +101,9 @@ DAT (`delta-incubator/dat`) is not used: it has no licence (design §12, Q3).
 | `last-checkpoint-past-log` | `zl-checkpoint` | `_last_checkpoint` names version 99; the log ends at 12 |
 | `missing-checkpoint-part` | `zl-multipart-checkpoint` | part 2 of the three-part checkpoint deleted |
 | `partition-value-wrong-type` | `zl-partitioned` | an integer partition value `"one"` in commit 1 |
+| `protocol-reader-features-version-1` | `zl-basic` | commit 0's protocol is reader 1, writer 7, with `readerFeatures` and `writerFeatures` `["deletionVectors"]`: reader features belong to reader version 3 alone (#129) |
+| `protocol-reader-features-version-2` | `zl-basic` | commit 0's protocol is reader 2, writer 7, with `readerFeatures` and `writerFeatures` `["deletionVectors"]` (#129) |
+| `protocol-version-3-without-reader-features` | `zl-basic` | commit 0's protocol is reader 3, writer 7, with no `readerFeatures` (#129) |
 | `remove-then-add-same-file` | `zl-basic` | commit 2 has a `remove` of the file its `add` adds, on the line before it (#103) |
 | `schema-duplicate-name` | `zl-basic` | field `x` of commit 0's schema renamed `label`, so two fields are named `label` (#120) |
 | `schema-duplicate-name-case` | `zl-basic` | field `x` of commit 0's schema renamed `LABEL`, beside `label` (#134) |
@@ -110,6 +116,8 @@ DAT (`delta-incubator/dat`) is not used: it has no licence (design §12, Q3).
 | `schema-unknown-type` | `zl-basic` | field `label` of commit 0's schema typed `varchar(10)` (#120) |
 | `schema-upper-case-type` | `zl-basic` | field `label` of commit 0's schema typed `STRING` (#120) |
 | `schema-variant-without-feature` | `zl-basic` | field `label` of commit 0's schema typed `variant`; the protocol (reader 1) has no `variantType` (#120) |
+| `size-past-exact-with-exponent` | `zl-basic` | the `size` of commit 4's `add`, 1044, written `9.007199254740993e15`, past 2^53 - 1 and not an integer token (#128) |
+| `size-past-exact-with-fraction` | `zl-basic` | the `size` of commit 4's `add`, 1044, written `9007199254740993.0` (#128) |
 | `stats-repeated-column` | `zl-basic` | the statistics of commit 4's `add` hold `id` twice in `minValues`, 13 before 12 (#107) |
 | `stats-repeated-key` | `zl-basic` | the statistics of commit 4's `add` hold `maxValues` twice, `{"id":11}` before the writer's (#107) |
 | `truncated-commit` | `zl-basic` | commit 4 cut to its first half, mid-line |
@@ -127,7 +135,7 @@ From the package root, in this order (each step's output is committed):
 sh tools/fixtures/fetch-delta-rs.sh                       # delta-rs tables
 (cd tools/oracle && uv run --frozen python ../fixtures/generate.py)   # zl-* and changed tables
 Rscript tools/fixtures/hostile.R                          # hostile logs
-(cd tools/oracle && uv run --frozen python ../fixtures/hostile_parquet.py) # the Parquet one
+(cd tools/oracle && uv run --frozen python ../fixtures/hostile_parquet.py) # the Parquet ones
 (cd tools/oracle && uv run --frozen python ../fixtures/pack.py)       # delta-fixtures.tar
 (cd tools/oracle && uv run --frozen python answers.py)    # answers/, hostile-answers.json
 ```

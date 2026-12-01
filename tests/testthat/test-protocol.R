@@ -92,9 +92,10 @@ test_that("each reader feature the protocol names is supported or refused by nam
     metadata_line()
   ))
   expect_identical(tryCatch(lake_open(path), error = identity)$feature, c("catalogManaged", "zzz"))
-  # Reader features only count from reader version 3.
+  # Reader features belong to reader version 3: listed with version 1 they
+  # make an invalid protocol action, not a feature to refuse (#129).
   path <- hand_table(c(protocol_line(1L, 7L, "zzz", "zzz"), metadata_line()))
-  expect_identical(lake_version(lake_open(path)), 0)
+  expect_no_snapshot(lake_open(path), "zulake_error_corrupt_log")
 })
 
 test_that("reader versions 1 to 3 are read, and others refused", {
@@ -193,9 +194,12 @@ test_that("writerFeatures are never a reason to refuse", {
     row <- p[p$name == f, ]
     expect_identical(c(row$reader, row$writer, row$supported), c(FALSE, TRUE, TRUE), label = f)
   }
-  # Reader version 1: neither list is read.
-  path <- hand_table(c(protocol_line(1L, 7L, "zzz", c("zzz", "catalogManaged")), metadata_line()))
+  # Reader version 1: the writer list is not read; a reader list there is
+  # an invalid protocol action (#129).
+  path <- hand_table(c(protocol_line(1L, 7L, NULL, c("zzz", "catalogManaged")), metadata_line()))
   expect_identical(lake_version(lake_open(path)), 0)
+  path <- hand_table(c(protocol_line(1L, 7L, "zzz", c("zzz", "catalogManaged")), metadata_line()))
+  expect_no_snapshot(lake_open(path), "zulake_error_corrupt_log")
 })
 
 test_that("the refusal's protocol field marks what it refuses unsupported, and lake_protocol() agrees", {

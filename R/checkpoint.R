@@ -44,10 +44,12 @@ incomplete_checkpoints <- function(entries, sets) {
 }
 
 # The actions of one checkpoint (`set`, from checkpoint_sets()): every part,
-# and the sidecars a V2 checkpoint names, in that order. A read failure (a
-# zulake_error, such as a file that is gone, an error of qio's, or one of
-# this file's refusals: a shape no action has, an integer past 2^53 without
-# bit64) is a `zulake_error_checkpoint_unreadable`, which replay answers by
+# and the sidecars a V2 checkpoint names, in that order, checked as
+# check_checkpoint() returns them. A read failure (a zulake_error, such as
+# a file that is gone or actions that break the protocol, an error of
+# qio's, or one of this file's refusals: a shape no action has, an integer
+# past 2^53 without bit64) is a `zulake_error_checkpoint_unreadable`, which
+# replay answers by
 # trying an earlier checkpoint or the commits; an authentication failure is
 # not, since no other file would fare better. Any other error, such as a
 # bug in this code, propagates as it is (#89).
@@ -75,7 +77,9 @@ read_checkpoint <- function(storage, set, read) {
       for (s in sidecars) {
         actions <- c(actions, sidecar_actions(storage, s, set$name[1L]))
       }
-      actions
+      # Actions that break the protocol make a checkpoint that cannot be
+      # used, as bytes qio refuses do: passed over too (#129).
+      check_checkpoint(set$name[1L], actions)
     },
     # One handler for zulake_error: tryCatch() nests its handlers, so an
     # auth error re-raised from a handler of its own would reach this one.

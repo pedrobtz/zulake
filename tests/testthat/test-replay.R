@@ -688,3 +688,30 @@ test_that("file-time commit times are made increasing before a lookup, as deltal
   expect_identical(lake_version(lake_open(hand, timestamp = as.POSIXct(B + 100.0005, tz = "UTC"))), 0)
   expect_identical(lake_version(lake_open(hand, timestamp = as.POSIXct(B + 100.0015, tz = "UTC"))), 1)
 })
+
+test_that("equal and decreasing file times are made increasing, as Delta's history manager does (#52, #129)", {
+  # The oracle is the rule (design section 4.2), not deltalake 1.7.0, which
+  # opens version 3 at the first of four equal times and at the third time
+  # of 0, 3, 1, 2 s: it does not make file times increasing.
+  B <- 1.7e9
+  table_at <- function(seconds, env = parent.frame()) {
+    path <- hand_table(c(protocol_line(), metadata_line(), add_line("0.parquet")), env = env)
+    for (v in seq_along(seconds)[-1L] - 1L) write_commit(path, v, add_line(sprintf("%d.parquet", v)))
+    for (v in seq_along(seconds) - 1L) {
+      Sys.setFileTime(file.path(path, "_delta_log", sprintf("%020d.json", v)), as.POSIXct(B + seconds[v + 1L] + 5e-4, tz = "UTC"))
+    }
+    path
+  }
+  at <- function(path, s) lake_version(lake_open(path, timestamp = as.POSIXct(B + s, tz = "UTC")))
+  # Four equal times: they count as 5, 5.001, 5.002 and 5.003 s.
+  path <- table_at(c(5, 5, 5, 5))
+  expect_identical(round((as.numeric(lake_versions(lake_open(path))$timestamp) - B) * 1000), c(5000, 5001, 5002, 5003))
+  for (case in list(c(4.999, 0), c(5, 0), c(5.0005, 0), c(5.001, 1), c(5.002, 2), c(5.003, 3), c(6, 3))) {
+    expect_identical(at(path, case[1L]), case[2L], label = case[1L])
+  }
+  # 0, 3, 1 and 2 s: 0, 3, 3.001 and 3.002.
+  path <- table_at(c(0, 3, 1, 2))
+  for (case in list(c(1, 0), c(2, 0), c(2.9995, 0), c(3, 1), c(3.001, 2), c(3.002, 3), c(10, 3))) {
+    expect_identical(at(path, case[1L]), case[2L], label = case[1L])
+  }
+})

@@ -316,11 +316,13 @@ raw_add <- function(path, stats = NULL, size = "100", partition = "{}", extra = 
 # with that partition value and statistics, and a removed file. Sizes,
 # numRecords, nullCount and the deletion vector's cardinality hold `text`
 # too unless it is negative, which the protocol does not allow for them.
-int64_table <- function(text, env = parent.frame()) {
+# `number` is how those JSON numbers are spelled (`text` by default; "3e0"
+# or "3.0" for 3, #128); the partition value and the path keep `text`.
+int64_table <- function(text, env = parent.frame(), number = text) {
   path <- file.path(withr::local_tempdir(.local_envir = env), "table")
   log <- file.path(path, "_delta_log")
   dir.create(log, recursive = TRUE)
-  count <- if (startsWith(text, "-")) "1" else text
+  count <- if (startsWith(text, "-")) "1" else number
   header <- raw_header(c(id = "long", p = "long"), partition = "p")
   header[1L] <- paste0(
     '{"protocol":{"minReaderVersion":3,"minWriterVersion":7,',
@@ -330,14 +332,14 @@ int64_table <- function(text, env = parent.frame()) {
              file.path(log, "00000000000000000000.json"))
   q <- '\\"'
   stats <- sprintf("{%snumRecords%s:%s,%sminValues%s:{%sid%s:%s},%smaxValues%s:{%sid%s:%s},%snullCount%s:{%sid%s:%s}}",
-                   q, q, count, q, q, q, q, text, q, q, q, q, text, q, q, q, q, count)
+                   q, q, count, q, q, q, q, number, q, q, q, q, number, q, q, q, q, count)
   dv <- sprintf(
     ',"deletionVector":{"storageType":"u","pathOrInlineDv":"vBn[lx{q8@P<9BNH/isA","offset":1,"sizeInBytes":36,"cardinality":%s}',
     count
   )
   writeLines(c(
-    sprintf('{"commitInfo":{"timestamp":0,"operation":"WRITE","operationMetrics":{"n":%s}}}', text),
-    sprintf('{"txn":{"appId":"app","version":%s}}', text),
+    sprintf('{"commitInfo":{"timestamp":0,"operation":"WRITE","operationMetrics":{"n":%s}}}', number),
+    sprintf('{"txn":{"appId":"app","version":%s}}', number),
     raw_add(sprintf("p=%s/a.parquet", text), stats = stats, size = count,
             partition = sprintf('{"p":"%s"}', text), extra = dv),
     sprintf('{"remove":{"path":"old.parquet","deletionTimestamp":0,"dataChange":true,"size":%s}}', count)

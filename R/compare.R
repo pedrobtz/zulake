@@ -169,14 +169,14 @@ number_text <- function(fmt, ...) {
 # type `type`), as keys: parsed decimal text for "exact", doubles for
 # "number", UTF-8 strings for "bytes". NA (and NaN, which equals nothing in
 # a comparison) stays NA; `nan` says which elements were NaN.
-literal_keys <- function(value, kind, type, expr) {
+literal_keys <- function(value, kind, type, expr, strict) {
   if (is.factor(value)) {
     value <- as.character(value)
   }
   switch(
     kind,
-    exact = literal_exact(value, expr),
-    number = literal_number(value, type, expr),
+    exact = literal_exact(value, expr, strict),
+    number = literal_number(value, type, expr, strict),
     bytes = list(
       keys = enc2utf8(as.character(value)),
       nan = rep(FALSE, length(value))
@@ -184,7 +184,7 @@ literal_keys <- function(value, kind, type, expr) {
   )
 }
 
-literal_exact <- function(value, expr) {
+literal_exact <- function(value, expr, strict) {
   n <- length(value)
   text <- rep(NA_character_, n)
   nan <- rep(FALSE, n)
@@ -195,7 +195,8 @@ literal_exact <- function(value, expr) {
     if (any(bad)) {
       filter_error(
         expr,
-        sprintf("%s is not a number", format_string(value[bad][1L]))
+        sprintf("%s is not a number", format_string(value[bad][1L])),
+        strict
       )
     }
     text <- value
@@ -223,7 +224,8 @@ literal_exact <- function(value, expr) {
             ),
             number_text("%.17g", bad),
             number_text("%.15g", bad)
-          )
+          ),
+          strict
         )
       }
       out <- ifelse(exact, short, number_text("%.0f", x[fin]))
@@ -235,7 +237,8 @@ literal_exact <- function(value, expr) {
       sprintf(
         "a %s value cannot be compared with a number column",
         class(value)[1L]
-      )
+      ),
+      strict
     )
   }
   list(keys = exact_parse(text), nan = nan)
@@ -244,7 +247,7 @@ literal_exact <- function(value, expr) {
 # Text is a date or a time on those columns only: against a boolean, float
 # or double column R would compare the two as strings, so it is refused
 # rather than read as a number (#73).
-literal_number <- function(value, type, expr) {
+literal_number <- function(value, type, expr, strict) {
   n <- length(value)
   if (is.character(value)) {
     # Times are read to the microsecond, dropping the digits past it
@@ -261,7 +264,8 @@ literal_number <- function(value, type, expr) {
           ),
           format_string(value[sub_us][1L]),
           type
-        )
+        ),
+        strict
       )
     }
     x <- switch(
@@ -282,13 +286,15 @@ literal_number <- function(value, type, expr) {
           ),
           format_string(value[bad][1L]),
           type
-        )
+        ),
+        strict
       )
     }
     if (any(bad)) {
       filter_error(
         expr,
-        sprintf("%s is not a %s", format_string(value[bad][1L]), type)
+        sprintf("%s is not a %s", format_string(value[bad][1L]), type),
+        strict
       )
     }
     return(list(keys = x, nan = rep(FALSE, n)))
@@ -304,7 +310,8 @@ literal_number <- function(value, type, expr) {
         "a %s value cannot be compared with a %s column",
         class(value)[1L],
         type
-      )
+      ),
+      strict
     )
   }
   if (!is.numeric(unclass(value)) && !is.logical(value)) {
@@ -314,7 +321,8 @@ literal_number <- function(value, type, expr) {
         "a %s value cannot be compared with a %s column",
         class(value)[1L],
         type
-      )
+      ),
+      strict
     )
   }
   x <- if (inherits(value, "integer64")) {
@@ -376,6 +384,29 @@ keys_cmp <- function(a, b, kind) {
     },
     bytes = bytes_cmp(a, b)
   )
+}
+
+# Whether each of `a` equals one of `b` (keys of one kind), FALSE where a
+# key of `a` is NA: what keys_cmp() == 0 against each of `b` gives, by one
+# match() of a text that equal keys share (parsed decimals are unique, a
+# double matches -0 to 0 as `==` does, strings by their UTF-8 bytes), so
+# that the cost does not grow as `a` times `b` (#129).
+keys_in <- function(a, b, kind) {
+  canon <- function(k) {
+    switch(
+      kind,
+      exact = ifelse(
+        is.na(k$sign),
+        NA_character_,
+        paste(k$sign, k$exp, k$digits, sep = "\x1f")
+      ),
+      number = as.numeric(k),
+      bytes = enc2utf8(as.character(k))
+    )
+  }
+  x <- canon(a)
+  y <- canon(b)
+  !is.na(x) & x %in% y[!is.na(y)]
 }
 
 keys_length <- function(k) if (is.list(k)) length(k$sign) else length(k)

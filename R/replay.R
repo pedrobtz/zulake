@@ -112,8 +112,8 @@ missing_commit <- function(entries, at, start, version, failed) {
 
 # The table's state at `version`: from the latest whole checkpoint at or
 # before it that can be read (`sets`, from checkpoint_sets()), else from
-# commit 0. A checkpoint that cannot be read is passed over: the commits
-# hold the same state. `read` returns a JSON log file's actions by name,
+# commit 0. A checkpoint that cannot be read, or whose actions break the
+# protocol (#129), is passed over: the commits hold the same state. `read` returns a JSON log file's actions by name,
 # `read_cp` a checkpoint's.
 replay_state <- function(entries, sets, version, read, read_cp) {
   failed <- list()
@@ -134,23 +134,24 @@ replay_state <- function(entries, sets, version, read, read_cp) {
     if (cp > version) {
       next
     }
-    actions <- tryCatch(
+    checked <- tryCatch(
       read_cp(set),
       zulake_error_checkpoint_unreadable = function(e) e
     )
-    if (inherits(actions, "condition")) {
-      failed[[length(failed) + 1L]] <- actions
+    if (inherits(checked, "condition")) {
+      failed[[length(failed) + 1L]] <- checked
       next
     }
     plan <- replay_plan(entries, version, start = cp + 1)
-    return(replay(plan, read, list(name = set$name[1L], actions = actions)))
+    return(replay(plan, read, checked))
   }
   replay(replay_plan(entries, version, 0, failed), read)
 }
 
-# The table's state after applying a checkpoint's actions, if any, then
-# `plan`'s files in order: protocol, metadata, live files, tombstones,
-# transactions and domains. `read` returns a file's actions by name.
+# The table's state after applying a checkpoint's checked actions
+# (check_checkpoint()), if any, then `plan`'s files in order: protocol,
+# metadata, live files, tombstones, transactions and domains. `read`
+# returns a file's actions by name.
 replay <- function(plan, read, checkpoint = NULL) {
   state <- new.env(parent = emptyenv())
   state$protocol <- NULL
@@ -161,7 +162,7 @@ replay <- function(plan, read, checkpoint = NULL) {
   state$txns <- list()
   state$domains <- list()
   if (!is.null(checkpoint)) {
-    apply_file(state, checkpoint$name, checkpoint$actions, "checkpoint")
+    apply_checked(state, checkpoint)
   }
   for (i in seq_len(nrow(plan))) {
     name <- plan$name[i]
@@ -311,6 +312,28 @@ check_file <- function(name, actions, kind = "commit") {
   out
 }
 
+# A checkpoint's actions, checked as check_file() checks them, with the
+# `protocol` and `metaData` every checkpoint holds. A checkpoint these checks
+# refuse is passed over for an earlier one or the commits, as one that cannot
+# be read is (#129; read_checkpoint()).
+check_checkpoint <- function(name, actions) {
+  checked <- check_file(name, actions, "checkpoint")
+  for (what in c("protocol", "metadata")) {
+    if (is.null(checked[[what]])) {
+      zulake_abort(
+        "corrupt_log",
+        sprintf(
+          "checkpoint %s has no `%s` action.",
+          format_string(name),
+          if (what == "metadata") "metaData" else what
+        ),
+        file = name
+      )
+    }
+  }
+  checked
+}
+
 # Applies a check_file() result to the replay state `st`: removes before
 # adds, then the protocol, metadata, transactions and domains.
 apply_checked <- function(st, checked) {
@@ -442,7 +465,8 @@ check_add <- function(x, name) {
     bad_action(
       name,
       "add",
-      sprintf("for %s without a valid `size`", format_string(x[["path"]]))
+      sprintf("for %s without a valid `size`", format_string(x[["path"]])),
+      value = written_value(x[["size"]])
     )
   }
   if (
@@ -521,6 +545,28 @@ check_protocol <- function(x, name) {
       )
     }
   }
+  # Reader features are listed exactly when the reader version is 3, as
+  # PROTOCOL.md's table features say and deltalake 1.7.0 checks (#129). An
+  # empty list is a list. Versions past 3 are refused by the gate.
+  reader <- x[["minReaderVersion"]]
+  listed <- !is.null(x[["readerFeatures"]])
+  if (reader < 3 && listed) {
+    bad_action(
+      name,
+      "protocol",
+      sprintf(
+        "with `readerFeatures` and reader version %s; only version 3 lists them",
+        format_number(reader)
+      )
+    )
+  }
+  if (reader == 3 && !listed) {
+    bad_action(
+      name,
+      "protocol",
+      "with reader version 3 and no `readerFeatures`, which version 3 must list"
+    )
+  }
   x
 }
 
@@ -583,7 +629,12 @@ check_txn <- function(x, name) {
       !nzchar(x[["appId"]]) ||
       !is_whole_or_marked(x[["version"]])
   ) {
-    bad_action(name, "txn", "without an `appId` and a whole-number `version`")
+    bad_action(
+      name,
+      "txn",
+      "without an `appId` and a whole-number `version`",
+      value = if (is.list(x)) written_value(x[["version"]])
+    )
   }
   x
 }

@@ -1235,3 +1235,170 @@ test_that("a deletion vector whose HEAD is 404 is no such file, not a corrupt lo
   expect_s3_class(err, "zulake_error_storage")
   expect_match(conditionMessage(err), "no such file", fixed = TRUE)
 })
+
+test_that("a listing follows at most 100 empty pages in a row (#125)", {
+  # Pages with no blob and a new marker each, `empty` of them, then the log.
+  for (empty in c(99L, 100L, 101L)) {
+    log <- new.env()
+    local_azure_fake(azure_fake(fake_root(), log, max_requests = 200L, override = function(r) {
+      if (!identical(r$query$comp, "list")) return(NULL)
+      at <- if (is.null(r$query$marker)) 0L else as.integer(sub("^m", "", r$query$marker))
+      if (at >= empty) {
+        # The last page: the log, as the fake lists it on a first page.
+        query <- r$query
+        query$marker <- NULL
+        return(fake_list(fake_root(), query, 1000L))
+      }
+      zuhttp::zu_response(200L, body = charToRaw(sprintf(
+        "<EnumerationResults><Blobs /><NextMarker>m%d</NextMarker></EnumerationResults>", at + 1L
+      )))
+    }))
+    storage <- storage_for(fake_uri("zl-basic"), function() "tok")
+    lists <- function() sum(vapply(log$requests, function(r) identical(r$query$comp, "list"), NA))
+    if (empty <= 100L) {
+      listed <- storage$list("_delta_log/")
+      expect_identical(listed$name, storage_local(fixture_table("zl-basic"))$list("_delta_log/")$name, label = empty)
+      expect_identical(lists(), empty + 1L, label = empty)
+    } else {
+      err <- tryCatch(storage$list("_delta_log/"), error = identity)
+      expect_s3_class(err, "zulake_error_storage")
+      expect_identical(err$path, "_delta_log/")
+      expect_match(conditionMessage(err), "100 empty pages", fixed = TRUE)
+      expect_identical(lists(), 101L)
+    }
+  }
+  # An empty last page, with no marker, is the end of a listing as before.
+  local_azure_fake(azure_fake(fake_root(), new.env(), override = function(r) {
+    if (identical(r$query$comp, "list")) {
+      zuhttp::zu_response(200L, body = charToRaw("<EnumerationResults><Blobs /><NextMarker /></EnumerationResults>"))
+    }
+  }))
+  expect_identical(nrow(storage_for(fake_uri("zl-basic"), function() "tok")$list("_delta_log/")), 0L)
+})
+
+test_that("URIs and tokens with a final newline, surrounding space, a bad escape or non-ASCII are refused (#126)", {
+  local_azure_fake(zuhttp::zu_mock_transport(function(req) stop("no request may be sent")))
+  uris <- c(
+    # A final newline after the container or the account: `$` in PCRE
+    # matched before it.
+    "https://acct.blob.core.windows.net/lake\n/t", "https://acct.blob.core.windows.net/lake\n",
+    "abfss://lake\n@acct.dfs.core.windows.net/t", "https://acct\n.blob.core.windows.net/lake/t",
+    # White space around a URI, Azure's or a local path's.
+    " https://acct.blob.core.windows.net/lake/t", "https://acct.blob.core.windows.net/lake/t ",
+    "\tabfss://lake@acct.dfs.core.windows.net/t", "abfss://lake@acct.dfs.core.windows.net/t\n",
+    paste0(fixture_table("zl-basic"), " "), paste0(" ", fixture_table("zl-basic")),
+    # A "%" that is not followed by two hexadecimal digits.
+    "https://acct.blob.core.windows.net/lake/a%zzb", "https://acct.blob.core.windows.net/lake/a%",
+    "abfss://lake@acct.dfs.core.windows.net/a%4", "abfss://lake@acct.dfs.core.windows.net/t/%g0"
+  )
+  for (uri in uris) {
+    expect_error(lake_open(uri), class = "zulake_error_uri", label = encodeString(uri))
+    expect_error(lake_is_table(uri), class = "zulake_error_uri", label = encodeString(uri))
+  }
+  # The escape and white-space refusals do not repeat the URI.
+  for (uri in c("https://acct.blob.core.windows.net/lake/SECRET%zz", " https://acct.blob.core.windows.net/lake/SECRET")) {
+    e <- catch_error(lake_open(uri), "zulake_error_uri")
+    expect_false(grepl("SECRET", conditionMessage(e), fixed = TRUE), label = uri)
+  }
+  # A token: visible ASCII only, and "Bearer" alone is no token.
+  for (bad in c("Bearer", "bearer", "BEARER", "Bearer  ", "abc def", "café", "tok ", "Bearer café",
+                "SECRETé")) {
+    log <- new.env()
+    local_azure_fake(azure_fake(fake_root(), log))
+    e <- catch_error(lake_open(fake_uri("zl-basic"), credentials = function() bad), "zulake_error_auth")
+    expect_length(log$requests, 0L)
+    expect_false(grepl("SECRET", conditionMessage(e), fixed = TRUE))
+  }
+  log <- new.env()
+  local_azure_fake(azure_fake(fake_root(), log))
+  lake_open(fake_uri("zl-basic"), credentials = function() "Bearer a.b-c_d~e+f/g=")
+  expect_identical(unique(vapply(log$requests, function(r) r$headers$authorization, "")), "Bearer a.b-c_d~e+f/g=")
+})
+
+test_that("a cached copy is used only from the cache directory itself, not one whose name starts like it (#126)", {
+  log <- new.env()
+  local_azure_fake(azure_fake(fake_root(), log))
+  parquet_gets <- function() sum(vapply(log$requests, function(r) r$method == "GET" && endsWith(r$path, ".parquet"), NA))
+  tbl <- lake_open(fake_uri("zl-basic"), credentials = function() "tok")
+  first <- lake_read(tbl)
+  evil <- paste0(file.path(tempdir(), "zulake-cache"), "-evil")
+  dir.create(evil, showWarnings = FALSE)
+  withr::defer(unlink(evil, recursive = TRUE))
+  for (key in names(tbl$downloads$files)) {
+    moved <- file.path(evil, basename(tbl$downloads$files[[key]]))
+    file.copy(tbl$downloads$files[[key]], moved)
+    tbl$downloads$files[[key]] <- moved
+  }
+  log$requests <- list()
+  expect_identical(lake_read(tbl), first)
+  expect_identical(parquet_gets(), nrow(tbl$files))
+})
+
+test_that("a redirect from the storage endpoint is a storage error, and nothing reaches its target (#127)", {
+  for (status in c(301L, 302L, 307L, 308L)) {
+    for (what in c("list", "commit", "data", "range", "head")) {
+      log <- new.env()
+      local_azure_fake(azure_fake(fake_root(), log, override = function(r) {
+        if (startsWith(r$host, "127.0.0.1")) return(zuhttp::zu_response(200L, body = raw()))
+        hit <- switch(what,
+          list = identical(r$query$comp, "list"),
+          commit = r$method == "GET" && endsWith(r$path, ".json"),
+          data = r$method == "GET" && endsWith(r$path, ".parquet"),
+          range = !is.null(r$headers$range),
+          head = r$method == "HEAD"
+        )
+        if (isTRUE(hit)) {
+          zuhttp::zu_response(status, c(Location = sprintf("https://127.0.0.1:18999/%s", r$path)))
+        }
+      }))
+      storage <- storage_for(fake_uri("zl-basic"), function() "tok")
+      file <- "part-00000-08a25d6d-31b9-4a28-aeb4-7dc9520ede42-c000.snappy.parquet"
+      call <- switch(what,
+        list = function() storage$list("_delta_log/"),
+        commit = function() storage$get("_delta_log/00000000000000000000.json"),
+        data = function() storage$get(file),
+        range = function() storage$get_range(file, 0, 3),
+        head = function() storage$head(file)
+      )
+      err <- tryCatch(call(), error = identity)
+      label <- paste(status, what)
+      expect_s3_class(err, "zulake_error_storage")
+      expect_identical(err$status, status, label = label)
+      expect_false(any(vapply(log$requests, function(r) startsWith(r$host, "127.0.0.1"), NA)), label = label)
+    }
+  }
+  # A mock transport follows no redirect itself: what zuhttp is asked for
+  # is what the native transport would do. Every request asks for none.
+  log <- new.env()
+  local_azure_fake(azure_fake(fake_root(), log))
+  lake_read(lake_open(fake_uri("zl-basic"), credentials = function() "tok"))
+  expect_true(length(log$requests) > 0L)
+  expect_true(all(vapply(log$requests, function(r) identical(r$redirects, 0L), NA)))
+  # Through lake_open() and lake_read() too.
+  log <- new.env()
+  local_azure_fake(azure_fake(fake_root(), log, override = function(r) {
+    if (r$method == "GET" && endsWith(r$path, ".parquet")) {
+      zuhttp::zu_response(307L, c(Location = "https://127.0.0.1:18999/elsewhere.parquet"))
+    }
+  }))
+  tbl <- lake_open(fake_uri("zl-basic"), credentials = function() "tok")
+  err <- tryCatch(lake_read(tbl), error = identity)
+  expect_s3_class(err, "zulake_error_storage")
+  expect_identical(err$status, 307L)
+  expect_false(any(vapply(log$requests, function(r) startsWith(r$host, "127.0.0.1"), NA)))
+})
+
+test_that("a 307 to another port, from a loopback endpoint, reaches nothing there (#127)", {
+  skip_on_cran()
+  ports <- 18000L + sample.int(2000L, 2L)
+  target <- local_loopback_server(ports[2L])
+  skip_if(is.null(target), "cannot start a loopback server")
+  endpoint <- local_loopback_server(ports[1L], redirect_to = ports[2L])
+  skip_if(is.null(endpoint), "cannot start a loopback server")
+  withr::local_options(zulake.azure_client = NULL, zulake.azure_endpoint = sprintf("http://127.0.0.1:%d/acct", ports[1L]))
+  err <- tryCatch(lake_open("abfss://lake@acct.dfs.core.windows.net/t", credentials = function() "tok"), error = identity)
+  expect_s3_class(err, "zulake_error_storage")
+  expect_identical(err$status, 307L)
+  expect_match(readLines(endpoint), "^GET /acct/lake[?]")
+  expect_length(readLines(target), 0L)
+})

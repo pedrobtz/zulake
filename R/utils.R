@@ -101,15 +101,19 @@ text_double <- function(x) {
 }
 
 # A version argument: NULL, or one whole number from 0 to 2^53 - 1.
-check_version <- function(version) {
-  if (is.null(version)) {
+check_version <- function(version, arg = "version", null = TRUE) {
+  if (is.null(version) && null) {
     return(NULL)
   }
-  version <- arg_number(version)
+  version <- if (!is.null(version)) arg_number(version)
   if (!is_whole(version) || version < 0 || version > max_exact) {
     zulake_abort(
       "argument",
-      "`version` must be NULL or a single whole number from 0 to 2^53 - 1."
+      sprintf(
+        "`%s` must be %sa single whole number from 0 to 2^53 - 1.",
+        arg,
+        if (null) "NULL or " else ""
+      )
     )
   }
   as.numeric(version)

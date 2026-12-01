@@ -25,6 +25,14 @@
 
 storage_for <- function(uri, credentials = NULL) {
   check_string(uri, "uri")
+  # Nothing is trimmed: " https://..." would be a local path (#126). The
+  # message does not repeat the URI, which may hold a secret.
+  if (grepl("^\\s|\\s\\z", uri, perl = TRUE)) {
+    zulake_abort(
+      "uri",
+      "`uri` begins or ends with white space; give the location without it."
+    )
+  }
   if (!is.null(credentials) && !is.function(credentials)) {
     zulake_abort(
       "argument",

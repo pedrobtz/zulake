@@ -2,7 +2,22 @@
  "add-then-remove-same-file": {
   "refusal": null
  },
+ "checkpoint-add-null-path": {
+  "refusal": {
+   "class": "DeltaError",
+   "message": "Kernel error: Invalid argument error: Found unmasked nulls for non-nullable StructArray field \"path\""
+  }
+ },
  "checkpoint-map-repeated-key": {
+  "refusal": null
+ },
+ "checkpoint-no-rows": {
+  "refusal": {
+   "class": "DeltaError",
+   "message": "Kernel error: No table metadata or protocol found in delta log."
+  }
+ },
+ "checkpoint-two-protocols": {
   "refusal": null
  },
  "column-mapping-duplicate-physical-name": {
@@ -113,6 +128,24 @@
    "message": "Kernel error: Failed to parse value 'one' as 'integer'"
   }
  },
+ "protocol-reader-features-version-1": {
+  "refusal": {
+   "class": "DeltaError",
+   "message": "Kernel error: Invalid protocol action in the delta log: Reader features must not be present when minimum reader version != 3"
+  }
+ },
+ "protocol-reader-features-version-2": {
+  "refusal": {
+   "class": "DeltaError",
+   "message": "Kernel error: Invalid protocol action in the delta log: Reader features must not be present when minimum reader version != 3"
+  }
+ },
+ "protocol-version-3-without-reader-features": {
+  "refusal": {
+   "class": "DeltaError",
+   "message": "Kernel error: Invalid protocol action in the delta log: Reader features must be present when minimum reader version = 3"
+  }
+ },
  "remove-then-add-same-file": {
   "refusal": null
  },
@@ -177,6 +210,18 @@
   "refusal": {
    "class": "DeltaError",
    "message": "Kernel error: Unsupported: Table contains VARIANT columns but does not have the required 'variantType' feature in reader and writer features"
+  }
+ },
+ "size-past-exact-with-exponent": {
+  "refusal": {
+   "class": "ArrowInvalid",
+   "message": "C Data interface error: External error: Parquet error: Parquet error: Failed to fetch metadata for file <table>/part-00000-08a25d6d-31b9-4a28-aeb4-7dc9520ede42-c000.snappy.parquet: Object Store error: Generic LocalFileSystem error: Requested range was invalid"
+  }
+ },
+ "size-past-exact-with-fraction": {
+  "refusal": {
+   "class": "ArrowInvalid",
+   "message": "C Data interface error: External error: Parquet error: Parquet error: Failed to fetch metadata for file <table>/part-00000-08a25d6d-31b9-4a28-aeb4-7dc9520ede42-c000.snappy.parquet: Object Store error: Generic LocalFileSystem error: Requested range was invalid"
   }
  },
  "stats-repeated-column": {

@@ -77,7 +77,7 @@ prune_files <- function(tbl, plan, int64) {
   which(filter_outcomes(plan, info)$t)
 }
 
-filter_error <- function(expr, problem, strict = TRUE) {
+filter_error <- function(expr, problem, strict) {
   hint <- if (strict) {
     paste(
       "A filter here is comparisons (==, !=, <, <=, >, >=), %in% and is.na()",
@@ -243,7 +243,7 @@ filter_plan <- function(expr, types, env, strict = TRUE) {
     if (strict) {
       filter_error(expr, "it names no column", strict = TRUE)
     }
-    value <- filter_value(x, env, expr)
+    value <- filter_value(x, env, expr, strict)
     if (!is.logical(value) || length(value) != 1L) {
       filter_error(
         expr,
@@ -307,7 +307,7 @@ filter_plan <- function(expr, types, env, strict = TRUE) {
         (bare(lhs) && !has_column(rhs)) ||
           (name != "%in%" && bare(rhs) && !has_column(lhs))
       ) {
-        return(atom_node(x, name, types, env, expr))
+        return(atom_node(x, name, types, env, expr, strict))
       }
       if (has_column(lhs) && has_column(rhs)) {
         return(row_node(x, "it compares two columns"))
@@ -341,16 +341,17 @@ filter_plan <- function(expr, types, env, strict = TRUE) {
 }
 
 # An atom: column `x[[2]]` or `x[[3]]` (a bare column) compared with values.
-atom_node <- function(x, name, types, env, expr) {
+# `strict` is filter_plan()'s, for the hint of an error (#129).
+atom_node <- function(x, name, types, env, expr, strict) {
   columns <- names(types)
   lhs_col <- is.symbol(x[[2L]]) && as.character(x[[2L]]) %in% columns
   col <- as.character(if (lhs_col) x[[2L]] else x[[3L]])
-  value <- filter_value(if (lhs_col) x[[3L]] else x[[2L]], env, expr)
+  value <- filter_value(if (lhs_col) x[[3L]] else x[[2L]], env, expr, strict)
   if (name != "%in%" && length(value) != 1L) {
     filter_error(
       expr,
       sprintf("a value compared with %s must have length 1", name),
-      strict = TRUE
+      strict
     )
   }
   call <- if (lhs_col) {
@@ -363,7 +364,7 @@ atom_node <- function(x, name, types, env, expr) {
   if (is.na(kind)) {
     return(list(op = "r", call = call, columns = col))
   }
-  lit <- literal_keys(value, kind, types[[col]], expr)
+  lit <- literal_keys(value, kind, types[[col]], expr, strict)
   keep <- !keys_na(lit$keys)
   list(
     op = "atom",
@@ -393,7 +394,7 @@ row_expr <- function(x, columns, env, expr, strict) {
         strict
       )
     }
-    v <- filter_value(e, env, expr)
+    v <- filter_value(e, env, expr, strict)
     if (length(v) != 1L) {
       filter_error(
         expr,
@@ -424,7 +425,7 @@ row_expr <- function(x, columns, env, expr, strict) {
           strict
         )
       }
-      v <- filter_value(e[[3L]], env, expr)
+      v <- filter_value(e[[3L]], env, expr, strict)
       return(as.call(list(fn, walk(e[[2L]]), v)))
     }
     if (name %in% names(row_wise_options)) {
@@ -475,19 +476,19 @@ row_expr <- function(x, columns, env, expr, strict) {
 }
 
 # A value: an expression that names no column, evaluated once in `env`.
-filter_value <- function(x, env, expr) {
+filter_value <- function(x, env, expr, strict) {
   value <- tryCatch(eval(x, env), error = function(e) {
     filter_error(
       expr,
       sprintf("evaluating %s failed (%s)", deparse_one(x), conditionMessage(e)),
-      strict = FALSE
+      strict
     )
   })
   if (is.language(value)) {
-    quoted_filter_error(x, expr, strict = FALSE)
+    quoted_filter_error(x, expr, strict)
   }
   if (!is.atomic(value) || is.null(value)) {
-    filter_error(expr, "a value must be a vector", strict = FALSE)
+    filter_error(expr, "a value must be a vector", strict)
   }
   value
 }
@@ -540,11 +541,7 @@ atom_values <- function(node, x) {
   }
   keys <- column_keys(x, node$kind, node$type)
   if (node$fn == "%in%") {
-    out <- rep(FALSE, n)
-    for (j in seq_len(keys_length(node$keys))) {
-      out <- out |
-        (keys_cmp(keys, keys_subset(node$keys, j), node$kind) %in% 0L)
-    }
+    out <- keys_in(keys, node$keys, node$kind)
     nan <- if (is.double(x) && !inherits(x, "integer64")) {
       is.nan(x)
     } else {
@@ -880,17 +877,20 @@ stats_outcomes <- function(node, b) {
     return(list(t = rep(TRUE, length(b$null)), f = rep(TRUE, length(b$null))))
   }
   known <- !keys_na(b$lo) & !keys_na(b$hi)
-  # Whether some value in [lo, hi] makes `op` TRUE against key `v`.
-  possible <- function(op, v) {
-    lo <- keys_cmp(b$lo, v, b$kind)
+  # Whether some value in [lo, hi] makes `op` TRUE against key `v`, for the
+  # files `files` (each once, by default; `v` is recycled to them).
+  possible <- function(op, v, files = seq_along(known)) {
+    b_lo <- keys_subset(b$lo, files)
+    b_hi <- keys_subset(b$hi, files)
+    lo <- keys_cmp(b_lo, v, b$kind)
     hi <- if (b$hi_prefix) {
       ifelse(
-        bytes_starts_with(rep_len(v, length(b$hi)), b$hi),
+        bytes_starts_with(rep_len(v, length(b_hi)), b_hi),
         1L,
-        bytes_cmp(b$hi, v)
+        bytes_cmp(b_hi, v)
       )
     } else {
-      keys_cmp(b$hi, v, b$kind)
+      keys_cmp(b_hi, v, b$kind)
     }
     r <- switch(
       op,
@@ -901,18 +901,27 @@ stats_outcomes <- function(node, b) {
       `>` = hi > 0L,
       `>=` = hi >= 0L
     )
-    r[!known] <- TRUE
+    r[!known[files]] <- TRUE
     r
   }
   if (node$fn == "%in%") {
     t <- (b$null & node$has_na) | (b$nan & node$has_nan)
     f <- (b$null & !node$has_na) | (b$nan & !node$has_nan)
-    in_range <- rep(FALSE, length(known))
-    all_equal <- rep(FALSE, length(known))
-    for (j in seq_len(keys_length(node$keys))) {
-      v <- keys_subset(node$keys, j)
-      in_range <- in_range | possible("==", v)
-      all_equal <- all_equal | !possible("!=", v)
+    # Every file against every value, a block of values at a time: one call
+    # of possible() per block rather than per value (#129).
+    nf <- length(known)
+    nv <- keys_length(node$keys)
+    in_range <- rep(FALSE, nf)
+    all_equal <- rep(FALSE, nf)
+    block <- max(1L, 1000000L %/% max(1L, nf))
+    for (from in if (nv) seq(1L, nv, by = block) else integer()) {
+      j <- seq.int(from, min(nv, from + block - 1L))
+      files <- rep(seq_len(nf), times = length(j))
+      v <- keys_subset(node$keys, rep(j, each = nf))
+      eq <- matrix(possible("==", v, files), nrow = nf)
+      ne <- matrix(possible("!=", v, files), nrow = nf)
+      in_range <- in_range | rowSums(eq) > 0
+      all_equal <- all_equal | rowSums(!ne) > 0
     }
     return(list(
       t = t | (b$nonnull & in_range),

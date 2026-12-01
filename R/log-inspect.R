@@ -114,15 +114,13 @@ lake_changes <- function(
 ) {
   check_table(tbl)
   int64 <- check_int64(int64)
-  if (missing(from) || is.null(from)) {
-    zulake_abort(
-      "argument",
-      "`from` must be a single whole number from 0 to 2^53 - 1."
-    )
+  if (missing(from)) {
+    from <- NULL
   }
-  from <- check_version(from)
-  to <- check_version(to)
-  if (is.null(to) || from > to) {
+  # Each argument named in its own error (#129).
+  from <- check_version(from, "from", null = FALSE)
+  to <- check_version(to, "to", null = FALSE)
+  if (from > to) {
     zulake_abort("argument", "`to` must be a whole number at least `from`.")
   }
   snap <- function(v) if (v == tbl$version) tbl else lake_load(tbl, version = v)
