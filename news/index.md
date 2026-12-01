@@ -513,3 +513,11 @@
   requires names unique regardless of case; names are folded in ASCII
   only, so non-ASCII names that differ only in case still open
   ([\#134](https://github.com/pedrobtz/zulake/issues/134)).
+- Fixed: a `float` or `double` statistic, a `float` or `double`
+  partition value and a decimal filter literal are read as the double
+  nearest to their text on every platform, through `zujson`.
+  [`as.numeric()`](https://rdrr.io/r/base/numeric.html) read long digit
+  strings and large exponents up to a double step off, differently by
+  platform: a statistic one step above a file’s value pruned the file,
+  and on arm64 macOS the largest float, as `deltalake` writes it, read
+  one step above itself.
