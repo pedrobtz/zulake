@@ -63,6 +63,43 @@ arg_number <- function(x) {
   if (integer_past_exact(text)) Inf else as.numeric(text)
 }
 
+# Doubles from decimal text (`[+-]digits[.digits][e[+-]n]`, either side of
+# the point may be empty, not both), each the double nearest to the text's
+# value on every platform; NA for NA or any other text. as.numeric() is not
+# that: R_strtod() accumulates the digits in a long double, which on arm64
+# macOS is a double, and scales them by powers of ten, so text of more than
+# 15 digits or with a large exponent can come out a double step off, and
+# off differently by platform ("3.4028234663852886e+38", the largest float,
+# is one step above it on arm64 macOS). zujson's parser (yyjson) rounds
+# correctly, so the text is rewritten as JSON numbers and parsed there.
+text_double <- function(x) {
+  out <- rep(NA_real_, length(x))
+  pattern <- "^([+-]?)([0-9]*)(?:[.]([0-9]*))?([eE][+-]?[0-9]+)?$"
+  ok <- !is.na(x) & grepl(pattern, x, perl = TRUE) & grepl("[0-9]", sub("[eE].*", "", x))
+  if (!any(ok)) {
+    return(out)
+  }
+  y <- x[ok]
+  part <- function(i) sub(pattern, sprintf("\\%d", as.integer(i)), y, perl = TRUE)
+  neg <- part(1) == "-"
+  int <- sub("^0+", "", part(2))
+  int[!nzchar(int)] <- "0"
+  frac <- part(3)
+  json <- paste0(
+    ifelse(neg, "-", ""),
+    int,
+    ifelse(nzchar(frac), paste0(".", frac), ""),
+    part(4)
+  )
+  value <- as.double(unlist(zujson::json_parse(
+    paste0("[", paste(json, collapse = ","), "]")
+  )))
+  # The sign of a zero, which yyjson drops for "-0" and an underflow.
+  value[neg & value == 0] <- -0
+  out[ok] <- value
+  out
+}
+
 # A version argument: NULL, or one whole number from 0 to 2^53 - 1.
 check_version <- function(version) {
   if (is.null(version)) {

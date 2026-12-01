@@ -160,6 +160,38 @@ test_that("partition values are compared as their Delta type, exactly as deltala
   }
 })
 
+test_that("number statistics and partition values are the doubles nearest their text on every platform", {
+  # as.numeric() takes these texts a double step off (on x86-64 Linux and
+  # macOS; on arm64 macOS "3.4028234663852886e+38" too). zujson rounds
+  # correctly; a statistic one step above the value pruned its file.
+  texts <- c("4.19003035361781932e36", "4.537427433407771290161105192853e8", "1.943954500022300031962e-33")
+  nearest <- function(t) zujson::json_parse(t)
+  stats <- function(t) sprintf('{\\"numRecords\\":1,\\"minValues\\":{\\"d\\":%s},\\"maxValues\\":{\\"d\\":%s},\\"nullCount\\":{\\"d\\":0}}', t, t)
+  for (t in texts) {
+    v <- nearest(t)
+    tbl <- lake_open(raw_table(c(raw_header(c(d = "double", p = "double"), partition = "p"),
+                                 raw_add("a.parquet", stats = stats(t), partition = sprintf('{"p":"%s"}', t)))))
+    files <- lake_files(tbl)
+    expect_identical(files$min[[1L]]$d, v, label = t)
+    expect_identical(files$max[[1L]]$d, v, label = t)
+    expect_identical(files$partition[[1L]]$p, v, label = t)
+    expect_identical(eval(bquote(lake_files(tbl, filter = d == .(v))))$path, "a.parquet", label = t)
+    expect_identical(eval(bquote(lake_files(tbl, filter = p == .(v))))$path, "a.parquet", label = t)
+  }
+})
+
+test_that("text_double() is the nearest double to decimal text, with as.numeric()'s spellings and signed zeros", {
+  td <- zulake:::text_double
+  expect_identical(td(c("1.5", "+1.5", ".5", "5.", "007", "-0", "-0.0", "0", "1e400", "-1e400", "-1e-400", "1E3")),
+                   c(1.5, 1.5, 0.5, 5, 7, -0, -0, 0, Inf, -Inf, -0, 1000))
+  expect_identical(1 / td(c("-0", "-1e-400")), c(-Inf, -Inf))
+  expect_identical(td(c(NA, "", ".", "e5", "1e", "abc", "0x10", " 1", "inf")), rep(NA_real_, 9L))
+  expect_identical(td(character()), numeric())
+  # The largest float, whatever the platform's long double.
+  expect_identical(td("3.4028234663852886e+38"), (2 - 2^-23) * 2^127)
+  expect_identical(td("4.19003035361781932e36"), zujson::json_parse("4.19003035361781932e36"))
+})
+
 test_that("string statistics compare in UTF-8 byte order whatever the collation", {
   stats <- function(lo, hi) sprintf('{\\"numRecords\\":2,\\"minValues\\":{\\"s\\":\\"%s\\"},\\"maxValues\\":{\\"s\\":\\"%s\\"},\\"nullCount\\":{\\"s\\":0}}', lo, hi)
   tbl <- lake_open(raw_table(c(raw_header(c(s = "string")), raw_add("a.parquet", stats = stats("B", "a")),

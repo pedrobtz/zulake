@@ -976,7 +976,7 @@ statistics and on rows, so pruning and the row filter cannot disagree:
   code point by code point, never by the locale's string `<`. Literals:
   integer, `integer64` and character values are exact (a character value
   that is not a number is a `zulake_error_filter`); a finite double `x` is
-  `sprintf("%.15g", x)` when `as.numeric()` of that equals `x`, otherwise
+  `sprintf("%.15g", x)` when the nearest double to that equals `x`, otherwise
   `sprintf("%.0f", x)` when `x` is whole, otherwise a
   `zulake_error_filter` asking for the value as text (`0.1` and `12.3`
   pass; `1/3` and `0.1 + 0.2` do not; the text always has "." for the
@@ -1145,7 +1145,13 @@ exact double and a `binary` value as the log's text: they describe the
 log. The text is rounded to a double before the float, so a value within
 half a double step of a point halfway between two floats can round one
 float step away from `deltalake`'s direct parse, a documented difference
-in rare values. A `long` partition value past 2^53 - 1 stays a
+in rare values. Number text of the log (a `float` or `double` partition
+value or statistic) and a decimal literal are read as the double nearest
+to them through `zujson`, never `as.numeric()`, whose `R_strtod()` can land
+a double step off on long digit strings or large exponents, and off
+differently by platform (on arm64 macOS, where a `long double` is a
+`double`, `"3.4028234663852886e+38"` read one step above the largest
+float): a minimum one step high pruned a file holding it (2026-12-01). A `long` partition value past 2^53 - 1 stays a
 `zulake_error_int64` with `int64 = "double"`, where a data column reads
 `NA` with qio's warning (open point). Fixture `zl-partition-types` holds
 every partition type twice, as a partition and as a data column with the

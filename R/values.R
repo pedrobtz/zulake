@@ -217,7 +217,7 @@ whole_double <- function(x) {
 }
 
 partition_double <- function(x) {
-  out <- suppressWarnings(as.numeric(sub("^[+]", "", x)))
+  out <- text_double(x)
   special <- double_special(x)
   out[!is.na(special) | is.nan(special)] <- special[
     !is.na(special) | is.nan(special)
@@ -243,6 +243,16 @@ float_double <- function(x) {
     )
   }
   x
+}
+
+# A float or double statistic: decimal text as the nearest double
+# (text_double()), any other text as as.numeric() reads it ("NaN", "Inf"),
+# where there is no rounding to get wrong.
+stats_double <- function(text) {
+  out <- text_double(text)
+  other <- !is.na(text) & is.na(out)
+  out[other] <- suppressWarnings(as.numeric(text[other]))
+  out
 }
 
 # Inf, -Inf or NaN for the spellings of an infinity or NaN that Rust's f64
@@ -509,7 +519,7 @@ stats_leaf <- function(v, type, int64, what) {
         if (grepl("^-?[0-9]+$", text)) {
           int64_values(list(v), int64, what)
         } else {
-          as.numeric(text)
+          text_double(text)
         }
       )
     }
@@ -525,7 +535,7 @@ stats_leaf <- function(v, type, int64, what) {
     integer = whole_double(as.character(text)),
     long = int64_values(list(v), int64, what),
     float = ,
-    double = suppressWarnings(as.numeric(text)),
+    double = stats_double(as.character(text)),
     date = parse_date_text(as.character(text)),
     timestamp = parse_time_text(as.character(text), zone = TRUE),
     timestamp_ntz = parse_time_text(as.character(text), zone = FALSE),
