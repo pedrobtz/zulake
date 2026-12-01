@@ -15,6 +15,19 @@ read_cases <- function() {
   }, inspect_cases())
 }
 
+# Doubles rounded to single precision, by the C conversion writeBin() makes,
+# which is exact on every platform; NA, NaN and infinities as they are. A
+# float written as a literal ("3.4028234663852886e+38") is not: R's parser
+# can take it a double step off, differently by platform.
+as_float <- function(x) {
+  fin <- is.finite(x)
+  x[fin] <- readBin(writeBin(x[fin], raw(), size = 4L), "double", n = sum(fin), size = 4L)
+  x
+}
+
+# The largest float, by arithmetic exact in a double.
+float_max <- (2 - 2^-23) * 2^127
+
 # A read with every warning collected: list(value, warnings).
 collect_warnings <- function(expr) {
   warnings <- list()

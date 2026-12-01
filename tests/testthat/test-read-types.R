@@ -25,7 +25,7 @@ test_that("each partition type reads identical() to a data column holding the sa
     expect_setequal(sub(".*column '([^']+)'.*", "\\1", texts), c("p_integer", "d_integer"))
   }
   r <- suppressWarnings(lake_read(tbl))
-  expect_identical(r$p_float[r$id %in% 0:4], c(1.100000023841858, 3.4028234663852886e+38, NA, 16777216, Inf))
+  expect_identical(r$p_float[r$id %in% 0:4], c(as_float(1.1), float_max, NA, 16777216, Inf))
   expect_identical(r$p_binary[r$id %in% 0:2], list(charToRaw("abc"), as.raw(1:2), NULL))
   expect_identical(format(r$p_timestamp[r$id %in% 3:4], "%H:%M:%OS6"), c("10:00:00.123456", "10:00:00.999999"))
   # lake_files() keeps the log's text for a binary partition, and an exact
@@ -34,7 +34,10 @@ test_that("each partition type reads identical() to a data column holding the sa
   pv <- files$partition[order(files$path)]
   expect_identical(vapply(pv, function(p) p$p_binary, ""), c("abc", "\001\002", NA, "abc", "abc"))
   expect_identical(vapply(pv, function(p) p$p_integer, 0), c(-2147483648, 2147483647, NA, -2147483648, -2147483648))
-  expect_identical(vapply(pv, function(p) p$p_float, 0), c(1.100000023841858, 3.4028234663852886e+38, NA, 16777216, Inf))
+  expect_identical(vapply(pv, function(p) p$p_float, 0), c(as_float(1.1), float_max, NA, 16777216, Inf))
+  # Every float value is a float: rounding it to single precision keeps it.
+  floats <- c(r$p_float, r$d_float, vapply(pv, function(p) p$p_float, 0))
+  expect_identical(as_float(floats), floats)
 })
 
 test_that("filters on partition columns of every type equal subset() of the read", {
@@ -73,7 +76,7 @@ test_that("float partition values round through single precision, as deltalake r
   # zl-partition-types, and the bug hunt's pt_float).
   parse <- function(x) zulake:::parse_partition_values(x, "float", "double", "p")
   expect_identical(parse(c("1.1", "16777217", "1e39", "-1e39", "3.4028235e38")),
-                   c(1.100000023841858, 16777216, Inf, -Inf, 3.4028234663852886e+38))
+                   c(as_float(1.1), 16777216, Inf, -Inf, float_max))
   expect_identical(parse(c("-0", "NaN", "inf", NA)), c(-0, NaN, Inf, NA))
   expect_identical(1 / parse("-0"), -Inf)
   # Below the smallest float, to zero; a double partition is not rounded.

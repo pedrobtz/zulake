@@ -210,7 +210,7 @@ literal_exact <- function(value, expr) {
     fin <- is.finite(x)
     if (any(fin)) {
       short <- number_text("%.15g", x[fin])
-      exact <- as.numeric(short) == x[fin]
+      exact <- text_double(short) == x[fin]
       whole <- x[fin] == trunc(x[fin])
       if (any(!exact & !whole)) {
         bad <- x[fin][!exact & !whole][1L]
@@ -318,7 +318,7 @@ literal_number <- function(value, type, expr) {
     )
   }
   x <- if (inherits(value, "integer64")) {
-    as.numeric(as.character(value))
+    text_double(as.character(value))
   } else {
     as.numeric(unclass(value))
   }

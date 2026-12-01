@@ -834,7 +834,7 @@ column_bounds <- function(tbl, parsed, col, type, int64 = "double") {
         date = as.numeric(unclass(parse_date_text(t))),
         timestamp = as.numeric(unclass(parse_time_text(t, zone = TRUE))),
         timestamp_ntz = as.numeric(unclass(parse_time_text(t, zone = FALSE))),
-        ifelse(is_exact_text(t), suppressWarnings(as.numeric(t)), NA_real_)
+        ifelse(is_exact_text(t), text_double(t), NA_real_)
       )
       x[is.nan(x)] <- NA_real_
       x

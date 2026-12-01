@@ -182,7 +182,12 @@ oracle_partition_frame <- function(table, version) {
         # double with no exact 15-digit form is refused.
         int64 = if (any(nchar(sub("^-", "", vals)) > 15L, na.rm = TRUE)) vals else as.numeric(vals),
         bool = as.logical(vals),
-        float = , double = as.numeric(sub("^([+-]?)inf$", "\\1Inf", vals, ignore.case = TRUE)),
+        # The double zujson parsed, never its text through as.numeric(),
+        # which can take 17 digits a double step off by platform.
+        float = , double = vapply(aa$columns$partition, function(p) {
+          v <- p[[name]]
+          if (is.null(v)) NA_real_ else if (is.double(v)) v else oracle_double(as.character(v))
+        }, 0),
         `date32[day]` = as.Date(vals),
         vals
       )
@@ -190,6 +195,18 @@ oracle_partition_frame <- function(table, version) {
   }
   df <- as.data.frame(out, stringsAsFactors = FALSE, check.names = FALSE)
   df[order(df$path, method = "radix"), , drop = FALSE]
+}
+
+# Number text as the nearest double on every platform: "inf", "Infinity",
+# their negatives and "NaN" in any case, the rest through zujson, which rounds correctly where
+# as.numeric() can be a double step off by platform.
+oracle_double <- function(text) {
+  special <- sub("^[+]", "", tolower(text))
+  if (special %in% c("inf", "infinity", "-inf", "-infinity", "nan")) {
+    return(c(inf = Inf, infinity = Inf, `-inf` = -Inf, `-infinity` = -Inf, nan = NaN)[[special]])
+  }
+  x <- as.double(zujson::json_parse(sub("^[+]", "", text)))
+  if (x == 0 && startsWith(text, "-")) -0 else x
 }
 
 # deltalake's partitions() rows, with each float or double value (the
@@ -204,7 +221,7 @@ oracle_partition_rows <- function(rows, types) {
   lapply(rows, function(r) {
     for (col in names(r)) {
       if (types[[col]] %in% c("float", "double") && is.character(r[[col]])) {
-        r[[col]] <- as.numeric(sub("^([+-]?)inf$", "\\1Inf", r[[col]], ignore.case = TRUE))
+        r[[col]] <- oracle_double(r[[col]])
         if (types[[col]] == "float" && is.finite(r[[col]])) {
           r[[col]] <- readBin(writeBin(r[[col]], raw(), size = 4L), "double", size = 4L)
         }

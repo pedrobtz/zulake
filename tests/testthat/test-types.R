@@ -195,7 +195,8 @@ test_that("decimal statistics are the log's JSON text, byte for byte", {
     f <- lake_files(lake_open(raw_table(lines)))
     expect_identical(f$min[[1L]]$dec, v)
     expect_identical(f$max[[1L]]$dec, v)
-    expect_identical(f$min[[1L]]$f, as.numeric(v))
+    # The nearest double, which as.numeric() misses on arm64 macOS.
+    expect_identical(f$min[[1L]]$f, as.double(zujson::json_parse(v)))
     # An R integer cannot hold -2^31, so `integer` is a double.
     expect_identical(f$min[[1L]]$n, -2147483648)
   }
