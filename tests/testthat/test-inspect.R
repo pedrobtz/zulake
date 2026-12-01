@@ -481,7 +481,8 @@ test_that("partition values of every type parse as the protocol serialises them"
   expect_identical(p$i, -2147483648)
   expect_identical(p$l, -9007199254740991)
   expect_identical(p$f, -Inf)
-  expect_identical(p$d, 1.5e-300)
+  # The nearest double, which R's parser misses on arm64 macOS.
+  expect_identical(p$d, zujson::json_parse("1.5e-300"))
   expect_identical(p$t, TRUE)
   expect_identical(oracle_canon(p$dt), "0001-01-01")
   expect_identical(oracle_canon(p$ts), "2024-01-02T03:04:05.123456")
@@ -531,7 +532,7 @@ test_that("lake_partitions() keeps every distinct value the log writes, as delta
   expect_identical(sum(is.na(p) & !is.nan(p)), 1L)
   expect_identical(sum(is.nan(p)), 1L)
   expect_identical(sum(p %in% 0.3 & p == 0.3), 1L)
-  expect_identical(sum(p == 0.30000000000000004 & p != 0.3, na.rm = TRUE), 1L)
+  expect_identical(sum(p == 0.1 + 0.2 & p != 0.3, na.rm = TRUE), 1L)
   expect_identical(sum(p == 0 & 1 / p < 0, na.rm = TRUE), 1L)
   expect_identical(sum(p == 0 & 1 / p > 0, na.rm = TRUE), 1L)
   expect_identical(sum(p == 1, na.rm = TRUE), 2L)
