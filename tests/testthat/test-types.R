@@ -545,7 +545,7 @@ test_that("a 64-bit field past 2^53 - 1 not written as an integer is refused in 
   for (mode in c("double", "integer64")) {
     ci <- lake_history(lake_open(path), int64 = mode)$commit_info[[1L]]
     expect_identical(ci$a, 9007199254740992, label = mode)
-    expect_identical(ci$b, 1.5e300, label = mode)
+    expect_identical(ci$b, zujson::json_parse("1.5e300"), label = mode)
     expect_identical(ci$c, 0.1, label = mode)
   }
 })
