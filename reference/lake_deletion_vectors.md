@@ -114,8 +114,8 @@ writeLines(c(
 
 tbl <- lake_open(path)
 lake_deletion_vectors(tbl, rows = FALSE)
-#>                                                uri storage_type
-#> 1 /tmp/RtmpdNVX1E/table196852caf9f7/part-0.parquet            i
+#>                                               uri storage_type
+#> 1 /tmp/RtmpoNID0B/table1a75da34d4f/part-0.parquet            i
 #>                               path_or_inline_dv offset size_in_bytes
 #> 1 ^Bg9^0rr910000000000iXQKl0rr91000315c8Xg000r9     NA            36
 #>   cardinality
