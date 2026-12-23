@@ -747,7 +747,9 @@ Actions setting for the `.9000` bump, and the submission, tag, release
 and bump that `cran-release.yaml` makes. `Remotes:` stays meanwhile. An
 r-universe build also needs a published `qio` that reads nested columns,
 which `qio` 0.1.2 does not
-([#140](https://github.com/pedrobtz/zulake/issues/140)).
+([#140](https://github.com/pedrobtz/zulake/issues/140)). Until `qio`
+0.2.0 is on CRAN, r-universe builds `qio` from `main` (registry PR
+pedrobtz/pedrobtz.r-universe.dev#22).
 
 **Design.** [§11](design.md#11-acceptance-criteria-for-v010).
 
