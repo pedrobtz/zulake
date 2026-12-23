@@ -755,6 +755,16 @@ Stage 10. Stage 10 waits on `zuhttp` and `zuroar` reaching CRAN, and on
 meanwhile. `pkg-cran-review` runs again after Stage 10 removes `Remotes:`,
 so that its table describes the commit that is submitted.
 
+*Deviation (2026-12-23):* 0.1.0 goes to r-universe first, from `main`,
+and `Remotes:` stays (pedrobtz/packages `r-universe-plan.md`, Stage 19).
+The critical review (#95), the CRAN review's first pass (#96) and the
+bug hunt of 2026-11-27 (#131, #132, #135, #137) are in. `pkg-cran-review`
+ran again on `2733a84`, before Stage 10, and its two WARN rows (the
+protocol reference in `Description`, and the words `spelling` flags) are
+fixed in the Stage 11 pull request. Its CRAN-only rows (`Remotes:`,
+dependencies not on CRAN, `cran-comments.md`, the README's install line)
+move to the later CRAN submission.
+
 **Work.**
 
 - `pkg-critical-review`: its blocking and required findings become
