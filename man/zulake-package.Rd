@@ -6,7 +6,7 @@
 \alias{zulake-package}
 \title{zulake: Inspect and Read Delta Lake Tables}
 \description{
-Opens a Delta Lake table where it is stored, on 'Azure Data Lake Storage Gen2', 'Azure Blob Storage' or local disk, and returns what the table's own log records as data frames: its versions and commits, the files of each version with their partition values, statistics and deletion vectors, its schema, protocol and properties, and the changes between two versions. Reads the table's data too, pruning files by partition values and statistics before downloading any of them. The log is replayed in 'R', following the Delta Lake protocol \url{https://github.com/delta-io/delta/blob/master/PROTOCOL.md}.
+Opens a Delta Lake table where it is stored, on 'Azure Data Lake Storage Gen2', 'Azure Blob Storage' or local disk, and returns what the table's own log records as data frames: its versions and commits, the files of each version with their partition values, statistics and deletion vectors, its schema, protocol and properties, and the changes between two versions. Reads the table's data too, pruning files by partition values and statistics before downloading any of them. The log is replayed in 'R', following the Delta Lake protocol described by Armbrust et al. (2020) \doi{10.14778/3415478.3415560}.
 }
 \seealso{
 Useful links:

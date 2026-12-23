@@ -15,8 +15,8 @@ Description: Opens a Delta Lake table where it is stored, on 'Azure Data
     deletion vectors, its schema, protocol and properties, and the changes
     between two versions. Reads the table's data too, pruning files by
     partition values and statistics before downloading any of them. The log
-    is replayed in 'R', following the Delta Lake protocol
-    <https://github.com/delta-io/delta/blob/master/PROTOCOL.md>.
+    is replayed in 'R', following the Delta Lake protocol described by
+    Armbrust et al. (2020) <doi:10.14778/3415478.3415560>.
 License: MIT + file LICENSE
 Copyright: See inst/COPYRIGHTS for the 'delta-rs' test tables (Apache
     License 2.0) used by the tests.
