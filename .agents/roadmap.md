@@ -33,7 +33,7 @@ Stage 2b, checkpoints, waits for that `qio` and runs after Stage 7.
 | 8 | [Assurance](#stage-8--assurance) | quick | [#10](https://github.com/pedrobtz/zulake/issues/10) | [#40](https://github.com/pedrobtz/zulake/pull/40) | 2026-11-26 |
 | 9 | [Full CI](#stage-9--full-ci) | full | [#11](https://github.com/pedrobtz/zulake/issues/11) | [#41](https://github.com/pedrobtz/zulake/pull/41) | 2026-11-26 |
 | 10 | [v0.1.0 readiness](#stage-10--v010-readiness) | full | [#12](https://github.com/pedrobtz/zulake/issues/12) | | |
-| 11 | [Review](#stage-11--review) | full | [#13](https://github.com/pedrobtz/zulake/issues/13) | | |
+| 11 | [Review](#stage-11--review) | full | [#13](https://github.com/pedrobtz/zulake/issues/13) | [#95](https://github.com/pedrobtz/zulake/pull/95), [#96](https://github.com/pedrobtz/zulake/pull/96), [#139](https://github.com/pedrobtz/zulake/pull/139) | |
 <!-- markdownlint-enable MD013 -->
 
 ## Stage 0 — Package identity
@@ -761,7 +761,7 @@ The critical review (#95), the CRAN review's first pass (#96) and the
 bug hunt of 2026-11-27 (#131, #132, #135, #137) are in. `pkg-cran-review`
 ran again on `2733a84`, before Stage 10, and its two WARN rows (the
 protocol reference in `Description`, and the words `spelling` flags) are
-fixed in the Stage 11 pull request. Its CRAN-only rows (`Remotes:`,
+fixed in the Stage 11 pull request (#139). Its CRAN-only rows (`Remotes:`,
 dependencies not on CRAN, `cran-comments.md`, the README's install line)
 move to the later CRAN submission.
 
