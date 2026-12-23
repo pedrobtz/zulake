@@ -41,9 +41,11 @@ and log functions of design §5, except `lake_deletion_vectors()`. Stage 4
 construction. Stage 6 adds the Azure backend (`R/azure.R`, over `zuhttp`):
 the three URI forms, a bearer token from `credentials()`, and the request,
 emulator and live test layers. The roadmap
-in [`.agents/roadmap.md`](.agents/roadmap.md) takes it to v0.1.0. 0.1.0 waits
-for `zuhttp` on CRAN and for `zuroar` 0.1.0 (design §9); local log replay,
-inspection and reading are built on local fixtures first.
+in [`.agents/roadmap.md`](.agents/roadmap.md) takes it to v0.1.0. Every
+stage is in, and `main` is `Version: 0.1.0` (2026-12-23), for r-universe
+first with `Remotes:` kept; CRAN waits for `zuhttp`, `zuroar` and a `qio`
+that reads nested columns on CRAN (design §9). r-universe waits for that
+`qio` released (#140).
 
 ## Versions and dependents
 

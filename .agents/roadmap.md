@@ -32,7 +32,7 @@ Stage 2b, checkpoints, waits for that `qio` and runs after Stage 7.
 | 2b | [Checkpoints](#stage-2b--checkpoints) | quick | [#26](https://github.com/pedrobtz/zulake/issues/26) | [#38](https://github.com/pedrobtz/zulake/pull/38) | 2026-11-26 |
 | 8 | [Assurance](#stage-8--assurance) | quick | [#10](https://github.com/pedrobtz/zulake/issues/10) | [#40](https://github.com/pedrobtz/zulake/pull/40) | 2026-11-26 |
 | 9 | [Full CI](#stage-9--full-ci) | full | [#11](https://github.com/pedrobtz/zulake/issues/11) | [#41](https://github.com/pedrobtz/zulake/pull/41) | 2026-11-26 |
-| 10 | [v0.1.0 readiness](#stage-10--v010-readiness) | full | [#12](https://github.com/pedrobtz/zulake/issues/12) | | |
+| 10 | [v0.1.0 readiness](#stage-10--v010-readiness) | full | [#12](https://github.com/pedrobtz/zulake/issues/12) | [#141](https://github.com/pedrobtz/zulake/pull/141) | 2026-12-23 |
 | 11 | [Review](#stage-11--review) | full | [#13](https://github.com/pedrobtz/zulake/issues/13) | [#95](https://github.com/pedrobtz/zulake/pull/95), [#96](https://github.com/pedrobtz/zulake/pull/96), [#139](https://github.com/pedrobtz/zulake/pull/139) | |
 <!-- markdownlint-enable MD013 -->
 
@@ -736,6 +736,18 @@ written down (`is.na()` of a `binary` column, design §6). `Depends: R (>=
 
 - `DESCRIPTION` has no `Remotes:` field.
 - A full-profile r-actions run green on the merge commit.
+
+*Deviation (2026-12-23):* 0.1.0 goes to r-universe first, built from
+`main` (pedrobtz/packages `r-universe-plan.md`, Stage 19), and CRAN is
+decided later. This stage sets `Version: 0.1.0` and the `NEWS.md`
+heading, writes `cran-comments.md` and checks URLs and spelling. The
+CRAN-only parts move to the later CRAN submission: the siblings on CRAN
+and `Remotes:` removed (so the first exit criterion waits for it), the
+Actions setting for the `.9000` bump, and the submission, tag, release
+and bump that `cran-release.yaml` makes. `Remotes:` stays meanwhile. An
+r-universe build also needs a published `qio` that reads nested columns,
+which `qio` 0.1.2 does not
+([#140](https://github.com/pedrobtz/zulake/issues/140)).
 
 **Design.** [§11](design.md#11-acceptance-criteria-for-v010).
 

@@ -1,4 +1,4 @@
-# zulake 0.0.0.9000
+# zulake 0.1.0
 
 * `lake_open()` opens a Delta Lake table on local disk or on Azure at its
   latest version, at a `version` or at a `timestamp`, replaying its log
