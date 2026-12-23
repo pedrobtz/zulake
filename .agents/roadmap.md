@@ -32,7 +32,7 @@ Stage 2b, checkpoints, waits for that `qio` and runs after Stage 7.
 | 2b | [Checkpoints](#stage-2b--checkpoints) | quick | [#26](https://github.com/pedrobtz/zulake/issues/26) | [#38](https://github.com/pedrobtz/zulake/pull/38) | 2026-11-26 |
 | 8 | [Assurance](#stage-8--assurance) | quick | [#10](https://github.com/pedrobtz/zulake/issues/10) | [#40](https://github.com/pedrobtz/zulake/pull/40) | 2026-11-26 |
 | 9 | [Full CI](#stage-9--full-ci) | full | [#11](https://github.com/pedrobtz/zulake/issues/11) | [#41](https://github.com/pedrobtz/zulake/pull/41) | 2026-11-26 |
-| 10 | [v0.1.0 readiness](#stage-10--v010-readiness) | full | [#12](https://github.com/pedrobtz/zulake/issues/12) | | 2026-12-23 |
+| 10 | [v0.1.0 readiness](#stage-10--v010-readiness) | full | [#12](https://github.com/pedrobtz/zulake/issues/12) | [#141](https://github.com/pedrobtz/zulake/pull/141) | 2026-12-23 |
 | 11 | [Review](#stage-11--review) | full | [#13](https://github.com/pedrobtz/zulake/issues/13) | [#95](https://github.com/pedrobtz/zulake/pull/95), [#96](https://github.com/pedrobtz/zulake/pull/96), [#139](https://github.com/pedrobtz/zulake/pull/139) | |
 <!-- markdownlint-enable MD013 -->
 
