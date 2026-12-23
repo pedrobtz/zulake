@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">zulake</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9000</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -38,7 +38,7 @@
     </div>
 
     <div class="section level2">
-<h2 class="pkg-version" data-toc-text="0.0.0.9000" id="zulake-0009000">zulake 0.0.0.9000<a class="anchor" aria-label="anchor" href="#zulake-0009000"></a></h2>
+<h2 class="pkg-version" data-toc-text="0.1.0" id="zulake-010">zulake 0.1.0<a class="anchor" aria-label="anchor" href="#zulake-010"></a></h2>
 <ul><li>
 <code><a href="../reference/lake_open.html">lake_open()</a></code> opens a Delta Lake table on local disk or on Azure at its latest version, at a <code>version</code> or at a <code>timestamp</code>, replaying its log from the latest checkpoint (or commit 0) as the Delta protocol prescribes: JSON commits, log compaction files, and the reconciliation of <code>add</code>, <code>remove</code>, <code>metaData</code>, <code>protocol</code>, <code>txn</code> and <code>domainMetadata</code> actions. <code><a href="../reference/lake_open.html">lake_load()</a></code> builds another snapshot of the same table, <code><a href="../reference/lake_open.html">lake_version()</a></code> gives a snapshot’s version, and <code><a href="../reference/lake_is_table.html">lake_is_table()</a></code> says whether a location holds a table.</li>
 <li>A table that needs a reader feature zulake does not support (<code>columnMapping</code> in <code>id</code> mode, <code>catalogManaged</code>, <code>typeWidening</code>, <code>variantType</code>, <code>variantShredding</code>, or any feature it does not know) is refused with a <code>zulake_error_unsupported_feature</code> that names the feature, before any data file is read. Its <code>protocol</code> field holds the table’s protocol as <code><a href="../reference/lake_versions.html">lake_protocol()</a></code> gives it. <code>vacuumProtocolCheck</code>, which asks readers only to acknowledge it, is read, and writer features are never a reason to refuse.</li>

@@ -1,6 +1,6 @@
 # Changelog
 
-## zulake 0.0.0.9000
+## zulake 0.1.0
 
 - [`lake_open()`](https://pedrobtz.github.io/zulake/reference/lake_open.md)
   opens a Delta Lake table on local disk or on Azure at its latest
