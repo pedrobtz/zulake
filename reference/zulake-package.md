@@ -7,8 +7,10 @@ each version with their partition values, statistics and deletion
 vectors, its schema, protocol and properties, and the changes between
 two versions. Reads the table's data too, pruning files by partition
 values and statistics before downloading any of them. The log is
-replayed in 'R', following the Delta Lake protocol
-<https://github.com/delta-io/delta/blob/master/PROTOCOL.md>.
+replayed in 'R', following the Delta Lake protocol described by Armbrust
+et al. (2020)
+[doi:10.14778/3415478.3415560](https://doi.org/10.14778/3415478.3415560)
+.
 
 ## See also
 
