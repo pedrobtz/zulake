@@ -1,7 +1,6 @@
 on:
-  pull_request:
-    # `labeled`/`unlabeled` so that adding or removing a CI label reruns it.
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+  # Main only, weekly and on demand: no pull request runs coverage
+  # (maintainer, 2026-12-31).
   # Weekly on main rather than on every push to it, and on demand; the
   # badge follows (README, "Pushes to main").
   schedule:
